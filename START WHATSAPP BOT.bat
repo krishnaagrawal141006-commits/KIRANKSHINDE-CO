@@ -18,9 +18,9 @@ if not exist ".venv\Scripts\python.exe" (
     python -m venv .venv
 )
 
-".venv\Scripts\python.exe" -c "import playwright, segno" >nul 2>&1
+".venv\Scripts\python.exe" -c "import playwright, segno, fpdf" >nul 2>&1
 if %errorlevel% neq 0 (
-    echo [2/3] Installing Python dependencies (playwright + segno QR)...
+    echo [2/3] Installing Python dependencies (playwright + segno + fpdf2)...
     ".venv\Scripts\pip.exe" install -r requirements.txt
 )
 

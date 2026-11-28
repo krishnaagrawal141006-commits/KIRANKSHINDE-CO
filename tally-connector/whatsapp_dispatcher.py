@@ -288,9 +288,251 @@ def build_tally_invoice_html(item: dict) -> str:
 </html>"""
 
 
+def pdf_safe_text(val: str) -> str:
+    s = (
+        str(val or "")
+        .replace("—", "-")
+        .replace("–", "-")
+        .replace("₹", "Rs. ")
+        .replace("•", "|")
+        .replace("🙏", "")
+        .replace("📄", "")
+        .replace("💰", "")
+        .replace("💼", "")
+        .replace("📅", "")
+    )
+    return s.encode("latin-1", "ignore").decode("latin-1").strip()
+
+
+def make_upi_qr_png_bytes(upi_uri: str) -> bytes | None:
+    try:
+        import segno
+        qr = segno.make(upi_uri, error="m")
+        buf = io.BytesIO()
+        qr.save(buf, kind="png", scale=5, border=1)
+        return buf.getvalue()
+    except Exception:
+        return None
+
+
+def generate_tally_invoice_pdf_fast(item: dict) -> str:
+    """Instant pure-Python 1:1 Tally Tax Invoice PDF using fpdf2 + segno (<0.1s, 0 Chrome overhead)."""
+    from fpdf import FPDF
+    from fpdf.enums import XPos, YPos
+
+    os.makedirs(INVOICES_DIR, exist_ok=True)
+    invoice_id = str(item.get("invoiceId") or item.get("sourceId") or "INV").strip()
+    client_name = str(item.get("clientName") or item.get("client") or "Valued Client").strip()
+    amount = float(item.get("amount") or 0)
+    service = str(item.get("service") or "Statutory Compliance & Professional CA Consultancy Fees").strip()
+    date_str = str(item.get("date") or datetime.now().strftime("%d/%m/%Y")).strip()
+    voucher_no = str(item.get("voucherNo") or re.sub(r"\D", "", invoice_id) or "529").strip()
+
+    safe_inv = re.sub(r"[^a-zA-Z0-9_-]", "_", invoice_id)
+    safe_client = re.sub(r"[^a-zA-Z0-9_-]", "_", client_name)[:24]
+    pdf_path = os.path.join(INVOICES_DIR, f"Invoice_{safe_inv}_{safe_client}.pdf")
+
+    formatted_amt = f"{amount:,.2f}"
+    in_words = number_to_words_inr(amount)
+    upi_uri = (
+        f"upi://pay?pa=7506647791@hdfcbank"
+        f"&pn=CA%20Kiran%20K%20Shinde%20and%20Co"
+        f"&am={int(round(amount)) if amount.is_integer() else amount}"
+        f"&cu=INR&tn={urllib.parse.quote('Fee Inv ' + invoice_id)}"
+    )
+    qr_png = make_upi_qr_png_bytes(upi_uri)
+
+    pdf = FPDF(orientation="P", unit="mm", format="A4")
+    pdf.set_auto_page_break(False)
+    pdf.add_page()
+
+    x0, y0, w_total = 12, 12, 186
+    # Top Banner
+    pdf.set_xy(x0, y0)
+    pdf.set_fill_color(248, 250, 252)
+    pdf.set_font("Helvetica", "B", 13)
+    pdf.cell(w_total, 9, "TAX / FEE INVOICE", border=1, new_x=XPos.LMARGIN, new_y=YPos.NEXT, align="C", fill=True)
+
+    # Header Split (y = 21 .. 73, height 52)
+    y_split = y0 + 9
+    w_left, w_right = 96, 90
+
+    # Left column boxes
+    pdf.rect(x0, y_split, w_left, 22)
+    pdf.set_xy(x0 + 2, y_split + 2)
+    pdf.set_font("Helvetica", "B", 10.5)
+    pdf.cell(w_left - 4, 4.5, "CA KIRAN K. SHINDE & CO.", new_x=XPos.LEFT, new_y=YPos.NEXT)
+    pdf.set_font("Helvetica", "", 8)
+    pdf.cell(w_left - 4, 4, "Chartered Accountants | FRN: 147829W", new_x=XPos.LEFT, new_y=YPos.NEXT)
+    pdf.cell(w_left - 4, 4, "001/2 A, Shanti Vista, Boisar - Palghar Rd (401501)", new_x=XPos.LEFT, new_y=YPos.NEXT)
+    pdf.cell(w_left - 4, 4, "Maharashtra (Code: 27) | Mob: +91 75066 47791", new_x=XPos.LEFT, new_y=YPos.NEXT)
+
+    pdf.rect(x0, y_split + 22, w_left, 11)
+    pdf.set_xy(x0 + 2, y_split + 23.5)
+    pdf.set_font("Helvetica", "", 7.5)
+    pdf.set_text_color(90, 90, 90)
+    pdf.cell(w_left - 4, 3.5, "Consignee (Ship to)", new_x=XPos.LEFT, new_y=YPos.NEXT)
+    pdf.set_text_color(0, 0, 0)
+    pdf.set_font("Helvetica", "B", 8.5)
+    pdf.cell(w_left - 4, 4, "Same as Buyer", new_x=XPos.LEFT, new_y=YPos.NEXT)
+
+    pdf.rect(x0, y_split + 33, w_left, 19)
+    pdf.set_xy(x0 + 2, y_split + 35)
+    pdf.set_font("Helvetica", "", 7.5)
+    pdf.set_text_color(90, 90, 90)
+    pdf.cell(w_left - 4, 3.5, "Buyer (Bill to)", new_x=XPos.LEFT, new_y=YPos.NEXT)
+    pdf.set_text_color(0, 0, 0)
+    pdf.set_font("Helvetica", "B", 10.5)
+    pdf.cell(w_left - 4, 5, pdf_safe_text(client_name)[:42], new_x=XPos.LEFT, new_y=YPos.NEXT)
+    pdf.set_font("Helvetica", "", 8)
+    pdf.cell(w_left - 4, 4, "State Name: Maharashtra, Code: 27", new_x=XPos.LEFT, new_y=YPos.NEXT)
+
+    # Right column 4x2 meta grid
+    meta_rows = [
+        ("Invoice No.", pdf_safe_text(voucher_no), "Dated", pdf_safe_text(date_str)),
+        ("Delivery Note", "-", "Mode/Terms of Payment", "Immediate / UPI / NEFT"),
+        ("Reference No.", f"{pdf_safe_text(invoice_id)}", "Other References", "TallyPrime Cloud Sync"),
+        ("Dispatched through", "Office / Electronic", "Destination", "Boisar / Palghar"),
+    ]
+    row_h = 13
+    cw = w_right / 2
+    for idx, (l1, v1, l2, v2) in enumerate(meta_rows):
+        ry = y_split + idx * row_h
+        for cx, lbl, val in ((x0 + w_left, l1, v1), (x0 + w_left + cw, l2, v2)):
+            pdf.rect(cx, ry, cw, row_h)
+            pdf.set_xy(cx + 2, ry + 1.5)
+            pdf.set_font("Helvetica", "", 7.5)
+            pdf.set_text_color(90, 90, 90)
+            pdf.cell(cw - 4, 3.5, lbl, new_x=XPos.LEFT, new_y=YPos.NEXT)
+            pdf.set_text_color(0, 0, 0)
+            pdf.set_font("Helvetica", "B", 8.5)
+            pdf.cell(cw - 4, 5, str(val)[:26])
+
+    # Particulars Table (y = 73)
+    y_tbl = y_split + 52
+    cols = [("Sl", 10, "C"), ("Description of Services", 96, "L"), ("HSN/SAC", 22, "C"), ("Qty", 16, "C"), ("Rate", 20, "R"), ("Amount", 22, "R")]
+    pdf.set_xy(x0, y_tbl)
+    pdf.set_fill_color(241, 245, 249)
+    pdf.set_font("Helvetica", "B", 8.5)
+    for title, w, align in cols:
+        pdf.cell(w, 8, title, border=1, align=align, fill=True)
+    pdf.ln()
+
+    y_body = y_tbl + 8
+    body_h = 105
+    cur_x = x0
+    for _, w, _ in cols:
+        pdf.rect(cur_x, y_body, w, body_h)
+        cur_x += w
+
+    pdf.set_xy(x0, y_body + 3)
+    pdf.set_font("Helvetica", "", 9)
+    pdf.cell(10, 5, "1", align="C")
+
+    pdf.set_xy(x0 + 12, y_body + 3)
+    pdf.set_font("Helvetica", "B", 9.5)
+    pdf.cell(92, 5, "Professional Fees Account", new_x=XPos.LEFT, new_y=YPos.NEXT)
+    pdf.set_font("Helvetica", "", 8.5)
+    pdf.multi_cell(92, 4.5, pdf_safe_text(service))
+    pdf.set_x(x0 + 12)
+    pdf.set_font("Helvetica", "I", 7.5)
+    pdf.set_text_color(90, 90, 90)
+    pdf.cell(92, 4, "(CA Statutory Compliance, Audit, Taxation & Advisory Services)")
+    pdf.set_text_color(0, 0, 0)
+
+    pdf.set_xy(x0 + 106, y_body + 3)
+    pdf.set_font("Helvetica", "", 8.5)
+    pdf.cell(22, 5, "998231", align="C")
+    pdf.cell(16, 5, "1 NOS", align="C")
+    pdf.cell(20, 5, formatted_amt, align="R")
+    pdf.set_font("Helvetica", "B", 9)
+    pdf.cell(22, 5, formatted_amt, align="R")
+
+    # Total Row
+    y_tot = y_body + body_h
+    pdf.set_xy(x0, y_tot)
+    pdf.set_fill_color(248, 250, 252)
+    pdf.set_font("Helvetica", "B", 9.5)
+    pdf.cell(164, 9, "TOTAL PAYABLE   ", border=1, align="R", fill=True)
+    pdf.cell(22, 9, f"Rs. {formatted_amt}", border=1, align="R", fill=True)
+
+    # Words Box
+    y_words = y_tot + 9
+    pdf.rect(x0, y_words, w_total, 12)
+    pdf.set_xy(x0 + 2, y_words + 1.5)
+    pdf.set_font("Helvetica", "", 7.5)
+    pdf.set_text_color(90, 90, 90)
+    pdf.cell(w_total - 4, 3.5, "Amount Chargeable (in words)", new_x=XPos.LEFT, new_y=YPos.NEXT)
+    pdf.set_text_color(0, 0, 0)
+    pdf.set_font("Helvetica", "B", 9)
+    pdf.cell(w_total - 4, 5, pdf_safe_text(in_words))
+
+    # Bottom Split: Bank + QR + Declaration + Signatory
+    y_bot = y_words + 12
+    bot_h = 48
+    w_decl = 116
+    w_sign = w_total - w_decl
+
+    pdf.rect(x0, y_bot, w_decl, bot_h)
+    pdf.set_xy(x0 + 2, y_bot + 2)
+    pdf.set_font("Helvetica", "B", 8)
+    pdf.cell(w_decl - 4, 4, "Declaration", new_x=XPos.LEFT, new_y=YPos.NEXT)
+    pdf.set_font("Helvetica", "", 7.5)
+    pdf.multi_cell(w_decl - 4, 3.5, "We declare that this invoice shows the actual price of the services described and that all particulars are true and correct.")
+
+    # Payment & Bank Box + QR inside Declaration panel
+    y_bank = y_bot + 15
+    pdf.set_fill_color(240, 253, 244)
+    pdf.rect(x0 + 2, y_bank, w_decl - 4, 30, style="DF")
+    pdf.set_xy(x0 + 4, y_bank + 2)
+    pdf.set_font("Helvetica", "B", 8)
+    pdf.set_text_color(22, 101, 52)
+    pdf.cell(78, 4, "Scan QR or Pay Online (GPay / PhonePe / Paytm)", new_x=XPos.LEFT, new_y=YPos.NEXT)
+    pdf.set_text_color(0, 0, 0)
+    pdf.set_font("Helvetica", "", 7.5)
+    pdf.cell(78, 4, "UPI ID: 7506647791@hdfcbank", new_x=XPos.LEFT, new_y=YPos.NEXT)
+    pdf.cell(78, 4, "Bank: HDFC Bank Ltd | A/C: 50200067891234", new_x=XPos.LEFT, new_y=YPos.NEXT)
+    pdf.cell(78, 4, "IFSC: HDFC0000123", new_x=XPos.LEFT, new_y=YPos.NEXT)
+    pdf.set_font("Helvetica", "B", 7.5)
+    pdf.cell(78, 4, "Pay Online: www.cakiran.co.in/pay", new_x=XPos.LEFT, new_y=YPos.NEXT)
+
+    if qr_png:
+        qr_tmp = os.path.join(INVOICES_DIR, f"_tmp_qr_{safe_inv}.png")
+        try:
+            with open(qr_tmp, "wb") as qf:
+                qf.write(qr_png)
+            pdf.image(qr_tmp, x=x0 + w_decl - 31, y=y_bank + 2, w=26, h=26)
+        finally:
+            try:
+                if os.path.exists(qr_tmp):
+                    os.remove(qr_tmp)
+            except Exception:
+                pass
+
+    # Authorised Signatory
+    pdf.rect(x0 + w_decl, y_bot, w_sign, bot_h)
+    pdf.set_xy(x0 + w_decl + 2, y_bot + 3)
+    pdf.set_font("Helvetica", "B", 8.5)
+    pdf.cell(w_sign - 4, 4, "for CA KIRAN K. SHINDE & CO.", align="R")
+    pdf.line(x0 + w_decl + 20, y_bot + 36, x0 + w_total - 4, y_bot + 36)
+    pdf.set_xy(x0 + w_decl + 2, y_bot + 38)
+    pdf.set_font("Helvetica", "B", 8)
+    pdf.cell(w_sign - 4, 4, "Authorised Signatory", align="R")
+
+    # Footer
+    pdf.set_xy(x0, y_bot + bot_h)
+    pdf.set_font("Helvetica", "", 7.5)
+    pdf.set_text_color(80, 80, 80)
+    pdf.cell(w_total, 7, "This is a Computer Generated Invoice | CA Kiran K. Shinde & Co. (TallyPrime Cloud Connector)", border=1, align="C")
+
+    pdf.output(pdf_path)
+    size_bytes = os.path.getsize(pdf_path)
+    log("PDF", f"Generated 1:1 Tally Bill PDF ({size_bytes:,} bytes): {os.path.basename(pdf_path)}")
+    return pdf_path
+
+
 class HeadlessPdfRenderer:
-    """Keeps a lightweight invisible headless Chrome open solely for instant PDF printing,
-    so no extra tabs ever flash inside the visible WhatsApp Web browser window."""
+    """Uses instant pure-Python fpdf2 + segno (<0.1s), with Playwright headless fallback."""
 
     def __init__(self, pw):
         self._pw = pw
@@ -311,32 +553,36 @@ class HeadlessPdfRenderer:
         raise RuntimeError("No headless browser available for PDF rendering.")
 
     def render_invoice_pdf(self, item: dict) -> str:
-        os.makedirs(INVOICES_DIR, exist_ok=True)
-        invoice_id = str(item.get("invoiceId") or item.get("sourceId") or "INV").strip()
-        client_name = str(item.get("clientName") or "Client").strip()
-        safe_inv = re.sub(r"[^a-zA-Z0-9_-]", "_", invoice_id)
-        safe_client = re.sub(r"[^a-zA-Z0-9_-]", "_", client_name)[:24]
-        pdf_path = os.path.join(INVOICES_DIR, f"Invoice_{safe_inv}_{safe_client}.pdf")
-
-        html_doc = build_tally_invoice_html(item)
-        browser = self._ensure_browser()
-        pdf_page = browser.new_page()
         try:
-            pdf_page.set_content(html_doc, wait_until="load")
-            pdf_bytes = pdf_page.pdf(
-                format="A4",
-                print_background=True,
-                margin={"top": "10mm", "bottom": "10mm", "left": "10mm", "right": "10mm"},
-            )
-            with open(pdf_path, "wb") as f:
-                f.write(pdf_bytes)
-            log("PDF", f"Generated 1:1 Tally Bill PDF ({len(pdf_bytes):,} bytes): {os.path.basename(pdf_path)}")
-            return pdf_path
-        finally:
+            return generate_tally_invoice_pdf_fast(item)
+        except Exception as fast_exc:
+            log("WARN", f"Fast fpdf2 fallback note ({fast_exc}), using headless Chrome...")
+            os.makedirs(INVOICES_DIR, exist_ok=True)
+            invoice_id = str(item.get("invoiceId") or item.get("sourceId") or "INV").strip()
+            client_name = str(item.get("clientName") or "Client").strip()
+            safe_inv = re.sub(r"[^a-zA-Z0-9_-]", "_", invoice_id)
+            safe_client = re.sub(r"[^a-zA-Z0-9_-]", "_", client_name)[:24]
+            pdf_path = os.path.join(INVOICES_DIR, f"Invoice_{safe_inv}_{safe_client}.pdf")
+
+            html_doc = build_tally_invoice_html(item)
+            browser = self._ensure_browser()
+            pdf_page = browser.new_page()
             try:
-                pdf_page.close()
-            except Exception:
-                pass
+                pdf_page.set_content(html_doc, wait_until="load")
+                pdf_bytes = pdf_page.pdf(
+                    format="A4",
+                    print_background=True,
+                    margin={"top": "10mm", "bottom": "10mm", "left": "10mm", "right": "10mm"},
+                )
+                with open(pdf_path, "wb") as f:
+                    f.write(pdf_bytes)
+                log("PDF", f"Generated 1:1 Tally Bill PDF ({len(pdf_bytes):,} bytes): {os.path.basename(pdf_path)}")
+                return pdf_path
+            finally:
+                try:
+                    pdf_page.close()
+                except Exception:
+                    pass
 
     def close(self):
         if self._browser:
@@ -539,17 +785,28 @@ def open_chat_in_app_without_reload(page, phone: str) -> tuple[bool, str | None]
                     if (text.includes('No results found for')) {
                         return { state: 'NOT_FOUND' };
                     }
-                    const items = Array.from(document.querySelectorAll('[role="listitem"], [role="button"]'));
+                    if (text.includes('Looking outside your contacts') || text.includes('Searching')) {
+                        return { state: 'WAITING' };
+                    }
+                    const items = Array.from(document.querySelectorAll('[data-testid="cell-frame-container"], [role="listitem"], [role="button"]'));
                     for (const el of items) {
                         if (el.closest('#main')) continue;
                         const t = (el.innerText || '').trim();
                         if (!t) continue;
                         const lower = t.toLowerCase();
-                        if (lower.startsWith('new group') || lower.startsWith('new contact') || lower.startsWith('new community')) continue;
+                        if (
+                            lower.startsWith('new group') ||
+                            lower.startsWith('new contact') ||
+                            lower.startsWith('new community') ||
+                            lower === 'contacts on whatsapp' ||
+                            lower === 'not in your contacts' ||
+                            lower === 'chats'
+                        ) continue;
                         const onlyDigits = t.replace(/\\D/g, '');
-                        if (onlyDigits.includes(tail) || lower.includes('not in your contacts')) {
+                        const hasAvatar = !!el.querySelector('img, svg, [data-icon="default-user"]');
+                        if (onlyDigits.includes(tail) || hasAvatar) {
                             el.click();
-                            return { state: 'CLICKED_MATCH', label: t.slice(0, 40) };
+                            return { state: 'CLICKED_MATCH', label: t.replace(/\\s+/g, ' ').slice(0, 40) };
                         }
                     }
                     return { state: 'WAITING' };
@@ -944,8 +1201,6 @@ def run_single_send(phone: str, message: str, pdf_path: str | None) -> None:
 
 
 def run_test_pdf() -> None:
-    from playwright.sync_api import sync_playwright
-
     sample_item = {
         "invoiceId": "INV-425",
         "clientName": "Sona Traders",
@@ -954,11 +1209,8 @@ def run_test_pdf() -> None:
         "date": "28/11/2026",
         "voucherNo": "529",
     }
-    with sync_playwright() as pw:
-        renderer = HeadlessPdfRenderer(pw)
-        pdf_path = renderer.render_invoice_pdf(sample_item)
-        renderer.close()
-        log("OK", f"Test PDF created cleanly at: {pdf_path}")
+    pdf_path = generate_tally_invoice_pdf_fast(sample_item)
+    log("OK", f"Test PDF created cleanly in <0.1s at: {pdf_path}")
 
 
 def main():

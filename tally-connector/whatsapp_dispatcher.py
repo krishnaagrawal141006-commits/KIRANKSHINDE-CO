@@ -796,7 +796,7 @@ def open_chat_in_app_without_reload(page, phone: str) -> tuple[bool, str | None]
     page.keyboard.insert_text(query_phone)
 
     last_digits = phone[-8:]
-    deadline = time.time() + 10.0
+    deadline = time.time() + 14.0
 
     while time.time() < deadline:
         try:
@@ -855,6 +855,93 @@ def open_chat_in_app_without_reload(page, phone: str) -> tuple[bool, str | None]
     return False, "No direct match in New Chat drawer"
 
 
+def _find_visible_doc_button(page):
+    """Locate the WhatsApp Attach -> Document button in strict selector priority order."""
+    doc_selectors = [
+        'button[aria-label="Document"]',
+        '[role="menuitem"][aria-label="Document"]',
+        'div[role="button"][aria-label="Document"]',
+        '[role="menuitem"]:has-text("Document")',
+    ]
+    for dsel in doc_selectors:
+        try:
+            locs = page.locator(dsel)
+            for idx in range(locs.count()):
+                loc = locs.nth(idx)
+                if loc.is_visible(timeout=200):
+                    return loc
+        except Exception:
+            pass
+    return None
+
+
+def _dismiss_whatsapp_overlay_safely(page) -> None:
+    """Close open preview modal or menu safely without closing the active chat."""
+    preview_sel = '[data-testid="media-editor-attachment-thumb"], [aria-label^="Send 1"]'
+    try:
+        if page.locator(preview_sel).first.is_visible(timeout=250):
+            for close_sel in (
+                '[role="button"][aria-label="Remove attachment"]',
+                '[aria-label="Remove attachment"]',
+                '[role="button"][aria-label="Close"]:has(svg title:text-is("ic-close"))',
+                '[role="button"][aria-label="Close"]',
+            ):
+                try:
+                    cbtn = page.locator(close_sel).first
+                    if cbtn.is_visible(timeout=300):
+                        cbtn.click(force=True, timeout=1500)
+                        time.sleep(0.45)
+                        if not page.locator(preview_sel).first.is_visible(timeout=250):
+                            break
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+    overlay_sel = '[data-testid="media-editor-attachment-thumb"], button[aria-label="Document"], [role="menuitem"][aria-label="Document"], [aria-label^="Send 1"], div[role="dialog"]'
+    try:
+        if page.locator(overlay_sel).first.is_visible(timeout=250):
+            page.keyboard.press("Escape")
+            time.sleep(0.3)
+    except Exception:
+        pass
+
+
+def _ensure_attach_menu_open(page, attach_selectors: list[str]):
+    """Ensure Attach menu is open and return the visible Document button locator."""
+    doc_btn = _find_visible_doc_button(page)
+    if doc_btn is not None:
+        return doc_btn, None
+
+    saw_visible_attach = False
+    for attempt in range(2):
+        clicked_attach = False
+        for asel in attach_selectors:
+            try:
+                btn = page.locator(asel).last
+                if btn.is_visible(timeout=1200):
+                    saw_visible_attach = True
+                    btn.click(force=(attempt > 0), timeout=2500)
+                    clicked_attach = True
+                    break
+            except Exception:
+                pass
+        if not clicked_attach:
+            continue
+
+        wait_until = time.time() + 2.5
+        while time.time() < wait_until:
+            doc_btn = _find_visible_doc_button(page)
+            if doc_btn is not None:
+                time.sleep(0.3)
+                return doc_btn, None
+            time.sleep(0.2)
+
+    if not saw_visible_attach:
+        return None, "Could not locate WhatsApp Attach (+) button"
+    return None, "Attach menu opened but Document option did not appear"
+
+
 def attach_and_send_pdf(page, pdf_path: str) -> tuple[bool, str | None]:
     # WhatsApp Web 2026 uses aria-label="Send 1 selected" and <svg><title>ic-send-filled</title></svg> in preview modal!
     preview_send_selectors = [
@@ -875,7 +962,6 @@ def attach_and_send_pdf(page, pdf_path: str) -> tuple[bool, str | None]:
         'footer span[data-icon="plus"]',
         'footer span[data-icon="clip"]',
     ]
-    doc_menu_selector = 'button[aria-label="Document"], [role="menuitem"][aria-label="Document"], li:has-text("Document"), [role="menuitem"]:has-text("Document")'
 
     log("INFO", f"Attaching Bill PDF ({os.path.basename(pdf_path)}) in active chat...")
 
@@ -887,50 +973,34 @@ def attach_and_send_pdf(page, pdf_path: str) -> tuple[bool, str | None]:
         preview_already_open = False
 
     if not preview_already_open:
-        menu_open = False
-        try:
-            menu_open = page.locator(doc_menu_selector).first.is_visible(timeout=300)
-        except Exception:
-            menu_open = False
-
-        if not menu_open:
-            clicked_attach = False
-            for asel in attach_selectors:
-                try:
-                    btn = page.locator(asel).last
-                    if btn.is_visible(timeout=1500):
-                        btn.click()
-                        clicked_attach = True
-                        break
-                except Exception:
-                    pass
-            if not clicked_attach:
-                return False, "Could not locate WhatsApp Attach (+) button"
-            time.sleep(0.8)
-
+        trigger_strategies = [
+            ("dom_click", lambda b: b.evaluate("el => el.click()")),
+            ("press_enter", lambda b: b.press("Enter", timeout=2500)),
+            ("force_click", lambda b: b.click(force=True, timeout=3000)),
+        ]
         attached = False
-        try:
-            doc_input = page.locator('input[type="file"][accept="*"]').first
-            if doc_input.count() > 0:
-                doc_input.set_input_files(pdf_path)
-                attached = True
-        except Exception:
-            pass
+        last_exc = None
 
-        if not attached:
+        for strat_name, trigger_fn in trigger_strategies:
+            doc_btn, menu_err = _ensure_attach_menu_open(page, attach_selectors)
+            if menu_err:
+                return False, menu_err
+
             try:
-                doc_item = page.locator(doc_menu_selector).first
-                with page.expect_file_chooser(timeout=5000) as fc_info:
-                    # force=True bypasses <div role="menu"> pointer wrapper interception in WhatsApp Web
-                    doc_item.click(force=True, timeout=3000)
+                with page.expect_file_chooser(timeout=4500) as fc_info:
+                    trigger_fn(doc_btn)
                 fc_info.value.set_files(pdf_path)
                 attached = True
+                break
             except Exception as exc:
-                try:
-                    page.keyboard.press("Escape")
-                except Exception:
-                    pass
-                return False, f"Document upload selector failed: {exc}"
+                last_exc = f"{strat_name}: {exc}"
+                log("WARN", f"Document upload attempt ({strat_name}) missed filechooser; trying fallback...")
+                _dismiss_whatsapp_overlay_safely(page)
+                time.sleep(0.3)
+
+        if not attached:
+            _dismiss_whatsapp_overlay_safely(page)
+            return False, f"Document upload selector failed: {last_exc}"
 
     deadline = time.time() + 18
     while time.time() < deadline:
@@ -955,10 +1025,7 @@ def attach_and_send_pdf(page, pdf_path: str) -> tuple[bool, str | None]:
                 pass
         time.sleep(0.5)
 
-    try:
-        page.keyboard.press("Escape")
-    except Exception:
-        pass
+    _dismiss_whatsapp_overlay_safely(page)
     return False, "Timed out waiting for PDF preview Send button"
 
 

@@ -749,10 +749,11 @@ def open_chat_in_app_without_reload(page, phone: str) -> tuple[bool, str | None]
 
     time.sleep(0.45)
 
-    # Search input inside New Chat drawer (handles both ARIA-labeled and active-focused WhatsApp inputs)
+    # Search input inside New Chat drawer (prioritize exact WhatsApp 2026 drawer input before left-pane search)
     search_selectors = [
-        'div[contenteditable="true"][aria-label*="Search"]',
+        'input[aria-label="Search name, number or @username"]',
         'div[aria-label="Search name or number"]',
+        'div[contenteditable="true"][aria-label*="Search"]',
         'input[aria-label*="Search"]',
         'div[contenteditable="true"][data-tab="3"]',
         'div[role="textbox"][contenteditable="true"]',
@@ -801,16 +802,14 @@ def open_chat_in_app_without_reload(page, phone: str) -> tuple[bool, str | None]
         try:
             status = page.evaluate(
                 """(tail) => {
+                    document.querySelectorAll('[data-wa-bot-target="1"]').forEach((n) => n.removeAttribute('data-wa-bot-target'));
                     const text = document.body ? document.body.innerText : '';
                     if (text.includes('No results found for')) {
                         return { state: 'NOT_FOUND' };
                     }
-                    if (text.includes('Looking outside your contacts') || text.includes('Searching')) {
-                        return { state: 'WAITING' };
-                    }
-                    const items = Array.from(document.querySelectorAll('[data-testid="contact-list-key"], [data-testid="cell-frame-container"], [role="listitem"], [role="option"]'));
+                    const items = Array.from(document.querySelectorAll('[data-testid="contact-list-key"], [role="listitem"]'));
                     for (const el of items) {
-                        if (el.closest('#main') || el.closest('#pane-side')) continue;
+                        if (el.closest('#main')) continue;
                         const t = (el.innerText || '').trim();
                         if (!t) continue;
                         const lower = t.toLowerCase();
@@ -823,9 +822,11 @@ def open_chat_in_app_without_reload(page, phone: str) -> tuple[bool, str | None]
                             lower === 'chats' ||
                             lower.includes('reach customers')
                         ) continue;
-                        const clickTarget = el.querySelector('[role="button"]') || el;
-                        clickTarget.click();
-                        return { state: 'CLICKED_MATCH', label: t.replace(/\\s+/g, ' ').slice(0, 40) };
+                        el.setAttribute('data-wa-bot-target', '1');
+                        return { state: 'FOUND_MATCH', label: t.replace(/\\s+/g, ' ').slice(0, 40) };
+                    }
+                    if (text.includes('Looking outside your contacts') || text.includes('Searching')) {
+                        return { state: 'WAITING' };
                     }
                     return { state: 'WAITING' };
                 }""",
@@ -837,7 +838,9 @@ def open_chat_in_app_without_reload(page, phone: str) -> tuple[bool, str | None]
                 time.sleep(0.2)
                 page.keyboard.press("Escape")
                 return False, f"Phone +{phone} is not registered on WhatsApp"
-            if st == "CLICKED_MATCH":
+            if st == "FOUND_MATCH":
+                # Use a real Playwright click (React ignores synthetic DOM .click() on virtualized contact rows)
+                page.locator('[data-wa-bot-target="1"]').first.click()
                 time.sleep(0.6)
                 comp = page.locator('#main footer div[contenteditable="true"], footer div[contenteditable="true"]').last
                 if comp.is_visible(timeout=4000):

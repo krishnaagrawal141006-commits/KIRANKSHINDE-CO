@@ -808,9 +808,9 @@ def open_chat_in_app_without_reload(page, phone: str) -> tuple[bool, str | None]
                     if (text.includes('Looking outside your contacts') || text.includes('Searching')) {
                         return { state: 'WAITING' };
                     }
-                    const items = Array.from(document.querySelectorAll('[data-testid="cell-frame-container"], [role="listitem"], [role="button"]'));
+                    const items = Array.from(document.querySelectorAll('[data-testid="contact-list-key"], [data-testid="cell-frame-container"], [role="listitem"], [role="option"]'));
                     for (const el of items) {
-                        if (el.closest('#main')) continue;
+                        if (el.closest('#main') || el.closest('#pane-side')) continue;
                         const t = (el.innerText || '').trim();
                         if (!t) continue;
                         const lower = t.toLowerCase();
@@ -820,14 +820,12 @@ def open_chat_in_app_without_reload(page, phone: str) -> tuple[bool, str | None]
                             lower.startsWith('new community') ||
                             lower === 'contacts on whatsapp' ||
                             lower === 'not in your contacts' ||
-                            lower === 'chats'
+                            lower === 'chats' ||
+                            lower.includes('reach customers')
                         ) continue;
-                        const onlyDigits = t.replace(/\\D/g, '');
-                        const hasAvatar = !!el.querySelector('img, svg, [data-icon="default-user"]');
-                        if (onlyDigits.includes(tail) || hasAvatar) {
-                            el.click();
-                            return { state: 'CLICKED_MATCH', label: t.replace(/\\s+/g, ' ').slice(0, 40) };
-                        }
+                        const clickTarget = el.querySelector('[role="button"]') || el;
+                        clickTarget.click();
+                        return { state: 'CLICKED_MATCH', label: t.replace(/\\s+/g, ' ').slice(0, 40) };
                     }
                     return { state: 'WAITING' };
                 }""",
@@ -855,9 +853,13 @@ def open_chat_in_app_without_reload(page, phone: str) -> tuple[bool, str | None]
 
 
 def attach_and_send_pdf(page, pdf_path: str) -> tuple[bool, str | None]:
-    send_selectors = [
-        'button[aria-label="Send"]',
-        'div[aria-label="Send"]',
+    # WhatsApp Web 2026 uses aria-label="Send 1 selected" and <svg><title>ic-send-filled</title></svg> in preview modal!
+    preview_send_selectors = [
+        '[role="button"][aria-label^="Send"]',
+        'button[aria-label^="Send"]',
+        'div[aria-label^="Send"]',
+        '[role="button"]:has(svg title:text-is("ic-send-filled"))',
+        'button:has(svg title:text-is("ic-send-filled"))',
         'span[data-icon="wds-ic-send-filled"]',
         'span[data-icon="send"]',
     ]
@@ -874,80 +876,86 @@ def attach_and_send_pdf(page, pdf_path: str) -> tuple[bool, str | None]:
 
     log("INFO", f"Attaching Bill PDF ({os.path.basename(pdf_path)}) in active chat...")
 
-    # Check if Attach menu is already open before clicking '+' (prevents toggling it closed on retry)
-    menu_open = False
+    # Check if Preview Overlay is ALREADY open (avoid clicking hidden '+' underneath it)
+    preview_already_open = False
     try:
-        menu_open = page.locator(doc_menu_selector).first.is_visible(timeout=300)
+        preview_already_open = page.locator('[data-testid="media-editor-attachment-thumb"], [aria-label^="Send 1"]').first.is_visible(timeout=300)
     except Exception:
+        preview_already_open = False
+
+    if not preview_already_open:
         menu_open = False
-
-    if not menu_open:
-        clicked_attach = False
-        for asel in attach_selectors:
-            try:
-                btn = page.locator(asel).last
-                if btn.is_visible(timeout=1500):
-                    btn.click()
-                    clicked_attach = True
-                    break
-            except Exception:
-                pass
-        if not clicked_attach:
-            return False, "Could not locate WhatsApp Attach (+) button"
-        time.sleep(0.8)
-
-    attached = False
-    try:
-        doc_input = page.locator('input[type="file"][accept="*"]').first
-        if doc_input.count() > 0:
-            doc_input.set_input_files(pdf_path)
-            attached = True
-    except Exception:
-        pass
-
-    if not attached:
         try:
-            inputs = page.locator('input[type="file"]')
-            for idx in range(inputs.count()):
-                el = inputs.nth(idx)
-                accept_val = (el.get_attribute("accept") or "").lower()
-                if "image" not in accept_val:
-                    el.set_input_files(pdf_path)
-                    attached = True
-                    break
+            menu_open = page.locator(doc_menu_selector).first.is_visible(timeout=300)
+        except Exception:
+            menu_open = False
+
+        if not menu_open:
+            clicked_attach = False
+            for asel in attach_selectors:
+                try:
+                    btn = page.locator(asel).last
+                    if btn.is_visible(timeout=1500):
+                        btn.click()
+                        clicked_attach = True
+                        break
+                except Exception:
+                    pass
+            if not clicked_attach:
+                return False, "Could not locate WhatsApp Attach (+) button"
+            time.sleep(0.8)
+
+        attached = False
+        try:
+            doc_input = page.locator('input[type="file"][accept="*"]').first
+            if doc_input.count() > 0:
+                doc_input.set_input_files(pdf_path)
+                attached = True
         except Exception:
             pass
 
-    if not attached:
-        try:
-            doc_item = page.locator(doc_menu_selector).first
-            with page.expect_file_chooser(timeout=5000) as fc_info:
-                # force=True bypasses <div role="menu"> pointer wrapper interception in WhatsApp Web
-                doc_item.click(force=True, timeout=3000)
-            fc_info.value.set_files(pdf_path)
-            attached = True
-        except Exception as exc:
+        if not attached:
             try:
-                page.keyboard.press("Escape")
-            except Exception:
-                pass
-            return False, f"Document upload selector failed: {exc}"
+                doc_item = page.locator(doc_menu_selector).first
+                with page.expect_file_chooser(timeout=5000) as fc_info:
+                    # force=True bypasses <div role="menu"> pointer wrapper interception in WhatsApp Web
+                    doc_item.click(force=True, timeout=3000)
+                fc_info.value.set_files(pdf_path)
+                attached = True
+            except Exception as exc:
+                try:
+                    page.keyboard.press("Escape")
+                except Exception:
+                    pass
+                return False, f"Document upload selector failed: {exc}"
 
     deadline = time.time() + 18
     while time.time() < deadline:
-        for ssel in send_selectors:
+        for ssel in preview_send_selectors:
             try:
                 sbtn = page.locator(ssel).last
                 if sbtn.is_visible(timeout=500):
-                    time.sleep(1.5)
-                    sbtn.click()
-                    time.sleep(3.5)
+                    time.sleep(1.2)
+                    sbtn.click(force=True)
+                    # Wait until preview overlay closes confirming PDF dispatch started
+                    for _ in range(10):
+                        try:
+                            if not page.locator('[data-testid="media-editor-attachment-thumb"]').first.is_visible(timeout=400):
+                                break
+                        except Exception:
+                            break
+                        time.sleep(0.3)
+                    time.sleep(3.0)
                     log("OK", f"Sent Bill PDF attachment: {os.path.basename(pdf_path)}")
                     return True, None
             except Exception:
                 pass
         time.sleep(0.5)
 
+    try:
+        page.keyboard.press("Escape")
+    except Exception:
+        pass
     return False, "Timed out waiting for PDF preview Send button"
 
 
@@ -957,8 +965,11 @@ def send_whatsapp_message(page, raw_phone: str, message: str, attach_pdf: str | 
         return False, f"Invalid phone number: '{raw_phone}'"
 
     send_selectors = [
-        'button[aria-label="Send"]',
-        'div[aria-label="Send"]',
+        'button[aria-label^="Send"]',
+        '[role="button"][aria-label^="Send"]',
+        'div[aria-label^="Send"]',
+        'button:has(svg title:text-is("ic-send-filled"))',
+        '[role="button"]:has(svg title:text-is("ic-send-filled"))',
         'span[data-icon="wds-ic-send-filled"]',
         'span[data-icon="send"]',
     ]

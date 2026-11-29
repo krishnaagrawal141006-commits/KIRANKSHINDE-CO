@@ -873,12 +873,16 @@ const AdminCRM = {
     const voucherRef = inv.tallyVoucherNo ? ` (Tally Ref: #${inv.tallyVoucherNo})` : '';
     const dateStr = inv.date || new Date().toLocaleDateString('en-IN');
 
-    // WhatsApp ONLY activates links starting with https:// or http:// (upi:// is rendered as plain text)
+    // WhatsApp ONLY activates links starting with https:// or http:// and stops on unencoded ()!*
+    const strictEnc = (val) => encodeURIComponent(String(val || '').trim())
+      .replace(/[()'*!]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+
     const origin = (typeof window !== 'undefined' && window.location && window.location.origin && !window.location.origin.includes('localhost') && !window.location.origin.includes('127.0.0.1'))
       ? window.location.origin
       : 'https://www.cakiran.co.in';
 
-    const webPayLink = `${origin}/pay?inv=${encodeURIComponent(inv.id)}&am=${cleanAmount}&client=${encodeURIComponent(inv.client)}&desc=${encodeURIComponent(inv.service || '')}`;
+    const cleanDesc = String(inv.service || '').split('(')[0].replace(/[—–]/g, '-').trim();
+    const webPayLink = `${origin}/pay?inv=${strictEnc(inv.id)}&am=${cleanAmount}&client=${strictEnc(inv.client)}&desc=${strictEnc(cleanDesc)}`;
     this.currentReminderWebPayLink = webPayLink;
 
     if (type === 'custom') {

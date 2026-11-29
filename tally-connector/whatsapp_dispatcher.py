@@ -749,19 +749,39 @@ def open_chat_in_app_without_reload(page, phone: str) -> tuple[bool, str | None]
 
     time.sleep(0.45)
 
-    # Search input inside New Chat drawer
+    # Search input inside New Chat drawer (handles both ARIA-labeled and active-focused WhatsApp inputs)
     search_selectors = [
         'div[contenteditable="true"][aria-label*="Search"]',
         'div[aria-label="Search name or number"]',
+        'input[aria-label*="Search"]',
         'div[contenteditable="true"][data-tab="3"]',
+        'div[role="textbox"][contenteditable="true"]',
     ]
     search_box = None
     for ssel in search_selectors:
         try:
-            loc = page.locator(ssel).first
-            if loc.is_visible(timeout=1000):
-                search_box = loc
+            items = page.locator(ssel)
+            for idx in range(items.count()):
+                loc = items.nth(idx)
+                in_main = loc.evaluate("el => !!el.closest('#main')")
+                if not in_main and loc.is_visible(timeout=400):
+                    search_box = loc
+                    break
+            if search_box:
                 break
+        except Exception:
+            pass
+
+    if not search_box:
+        # Clicking New chat auto-focuses the drawer input even when attributes change
+        try:
+            focused_ok = page.evaluate("""() => {
+                const el = document.activeElement;
+                if (!el || el.closest('#main')) return false;
+                return el.tagName === 'INPUT' || el.isContentEditable || el.getAttribute('role') === 'textbox';
+            }""")
+            if focused_ok:
+                search_box = page.locator(":focus")
         except Exception:
             pass
 
@@ -850,23 +870,31 @@ def attach_and_send_pdf(page, pdf_path: str) -> tuple[bool, str | None]:
         'footer span[data-icon="plus"]',
         'footer span[data-icon="clip"]',
     ]
+    doc_menu_selector = 'button[aria-label="Document"], [role="menuitem"][aria-label="Document"], li:has-text("Document"), [role="menuitem"]:has-text("Document")'
 
     log("INFO", f"Attaching Bill PDF ({os.path.basename(pdf_path)}) in active chat...")
-    clicked_attach = False
-    for asel in attach_selectors:
-        try:
-            btn = page.locator(asel).last
-            if btn.is_visible(timeout=1500):
-                btn.click()
-                clicked_attach = True
-                break
-        except Exception:
-            pass
 
-    if not clicked_attach:
-        return False, "Could not locate WhatsApp Attach (+) button"
+    # Check if Attach menu is already open before clicking '+' (prevents toggling it closed on retry)
+    menu_open = False
+    try:
+        menu_open = page.locator(doc_menu_selector).first.is_visible(timeout=300)
+    except Exception:
+        menu_open = False
 
-    time.sleep(0.8)
+    if not menu_open:
+        clicked_attach = False
+        for asel in attach_selectors:
+            try:
+                btn = page.locator(asel).last
+                if btn.is_visible(timeout=1500):
+                    btn.click()
+                    clicked_attach = True
+                    break
+            except Exception:
+                pass
+        if not clicked_attach:
+            return False, "Could not locate WhatsApp Attach (+) button"
+        time.sleep(0.8)
 
     attached = False
     try:
@@ -892,14 +920,17 @@ def attach_and_send_pdf(page, pdf_path: str) -> tuple[bool, str | None]:
 
     if not attached:
         try:
-            doc_item = page.locator(
-                'li:has-text("Document"), [role="menuitem"]:has-text("Document"), button:has-text("Document")'
-            ).first
+            doc_item = page.locator(doc_menu_selector).first
             with page.expect_file_chooser(timeout=5000) as fc_info:
-                doc_item.click(timeout=3000)
+                # force=True bypasses <div role="menu"> pointer wrapper interception in WhatsApp Web
+                doc_item.click(force=True, timeout=3000)
             fc_info.value.set_files(pdf_path)
             attached = True
         except Exception as exc:
+            try:
+                page.keyboard.press("Escape")
+            except Exception:
+                pass
             return False, f"Document upload selector failed: {exc}"
 
     deadline = time.time() + 18

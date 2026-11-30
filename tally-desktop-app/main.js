@@ -1,4 +1,5 @@
 const { app, BrowserWindow, Tray, Menu, ipcMain, Notification, shell, nativeImage, dialog } = require('electron');
+const http = require('http');
 const path = require('path');
 const fs = require('fs');
 const net = require('net');
@@ -681,7 +682,50 @@ if (!gotTheLock) {
     setTimeout(() => {
       launchPythonWaBotIfNotRunning().catch(() => {});
     }, 1500);
+
+    // 5. Start FinSync Local Vault HTTP hook on loopback 127.0.0.1:49752
+    startLocalVaultBridgeServer();
   });
+}
+
+let localVaultServer = null;
+function startLocalVaultBridgeServer() {
+  if (localVaultServer) return;
+  localVaultServer = http.createServer((req, res) => {
+    if (req.method === 'POST' && req.url === '/vault/save') {
+      let body = '';
+      let size = 0;
+      req.on('data', (chunk) => {
+        size += chunk.length;
+        if (size <= 25 * 1024 * 1024) body += chunk;
+      });
+      req.on('end', () => {
+        try {
+          const payload = JSON.parse(body || '{}');
+          const buf = Buffer.from(String(payload.dataBase64 || ''), 'base64');
+          const out = engine.clientVault.saveToFyVault({
+            clientName: payload.clientName,
+            fy: payload.fy,
+            categoryFolder: payload.categoryFolder,
+            visibilityFolder: payload.visibilityFolder,
+            fileName: payload.fileName,
+            buffer: buf,
+          });
+          engine.log('success', `💾 Saved to FY Local Vault: ${out.savedPath}`);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(out));
+        } catch (err) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: err.message }));
+        }
+      });
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  localVaultServer.on('error', () => {});
+  localVaultServer.listen(49752, '127.0.0.1');
 }
 
 app.on('before-quit', () => {

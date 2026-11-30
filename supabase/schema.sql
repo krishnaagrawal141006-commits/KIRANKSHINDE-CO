@@ -109,6 +109,8 @@ values
   ('advance-tax', 'income-tax', 'Advance Tax', 'cat-it', 'Advance Tax Installment (Sec 208/211)', 'Quarterly payment of estimated tax liability.', 'annual', null, '2027-03-15', '15th June / 15th September / 15th December / 15th March', 'Calculate Advance Tax', 'https://www.incometax.gov.in/'),
   ('tax-audit', 'audit', 'Statutory Audit', 'cat-audit', 'Section 44AB Tax Audit Report (Form 3CA/3CB/3CD)', 'Submission of the Chartered Accountant tax audit report.', 'annual', null, '2027-09-30', '30th September (standard) / 21st October (extended cases)', 'Book Audit Review', 'https://www.incometax.gov.in/'),
   ('roc-annual', 'audit', 'Corporate MCA', 'cat-audit', 'ROC Annual Filing (AOC-4 & MGT-7)', 'Submission of audited financial statements and annual return.', 'annual', null, '2027-10-30', 'As per AGM date and Companies Act timelines', 'MCA Compliance', 'https://www.mca.gov.in/')
+on conflict (id) do nothing;
+
 -- ================= TALLY PRIME SYNC CONNECTOR =================
 create table if not exists public.tally_sync_queue (
   id uuid primary key default gen_random_uuid(),

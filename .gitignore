@@ -13,3 +13,10 @@ tally-connector/generated_invoices/
 tally-connector/wa_bot_live.log
 __pycache__/
 *.pyc
+pms/node_modules/
+pms/.next/
+pms/.env
+pms/.env.local
+pms/.finsync-preview-state.json
+.finsync-preview-state.json
+pms/*.tsbuildinfo

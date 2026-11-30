@@ -99,6 +99,24 @@ class ClientVaultManager {
   }
 
   /**
+   * Saves Admin-downloaded document into FY-wise Local HDD Vault split into Working vs Final_Shareable
+   */
+  saveToFyVault({ clientName, fy = 'FY_26-27', categoryFolder = '05_CA_Employee_Work_Papers', visibilityFolder = 'Working', fileName, buffer }) {
+    this.ensureRoot();
+    const cleanClient = this.sanitizeName(clientName || 'Client');
+    const cleanFy = this.sanitizeName(fy || 'FY_26-27');
+    const cleanCat = this.sanitizeName(categoryFolder || '05_CA_Employee_Work_Papers');
+    const cleanVis = visibilityFolder === 'Final_Shareable' ? 'Final_Shareable' : 'Working';
+    const safeFile = path.basename(String(fileName || 'Document.bin')).replace(/[^a-zA-Z0-9._ -]/g, '_');
+
+    const targetDir = path.join(this.storageRoot, cleanClient, cleanFy, cleanCat, cleanVis);
+    fs.mkdirSync(targetDir, { recursive: true });
+    const savedPath = path.join(targetDir, safeFile);
+    fs.writeFileSync(savedPath, buffer);
+    return { ok: true, savedPath, clientFolder: cleanClient, fy: cleanFy };
+  }
+
+  /**
    * Lists all client folders with file counts and last updated dates
    */
   listClients() {

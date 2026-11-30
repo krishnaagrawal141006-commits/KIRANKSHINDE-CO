@@ -1,0 +1,4192 @@
+{
+  "meta": {
+    "source_files": [
+      "TaskDemo - Imported.xls",
+      "SubtaskDemo - Imported.xls",
+      "Work Flow Process and Questions updated on 20 10 2021.ods"
+    ],
+    "total_tasks": 153,
+    "active_modern_tasks": 128,
+    "legacy_tax_tasks": 25,
+    "recurring_tasks": 39,
+    "udin_tasks": 20,
+    "total_sop_steps": 498
+  },
+  "task_statuses": [
+    "On Board",
+    "Pending",
+    "In Process",
+    "Pending with Employee",
+    "Rechecking",
+    "Pending from Client",
+    "Pending from Department",
+    "Pending for Approval",
+    "Completed"
+  ],
+  "time_presets_minutes": [
+    15,
+    30,
+    45,
+    60
+  ],
+  "billing_entities": [
+    {
+      "id": "kks_gst",
+      "name": "Kiran K. Shinde & Co.",
+      "gst_enabled": true,
+      "default": true
+    },
+    {
+      "id": "shinde_assoc",
+      "name": "Shinde Associates",
+      "gst_enabled": false,
+      "default": false
+    },
+    {
+      "id": "kiran_personal",
+      "name": "Kiran Shinde",
+      "gst_enabled": false,
+      "default": false
+    }
+  ],
+  "intake_forms": {
+    "basic_details": "https://forms.office.com/Pages/ResponsePage.aspx?id=DQSIkWdsW0yxEjajBLZtrQAAAAAAAAAAAAMAAC4DNplUQk5GR09BUVhSTVdEQlhJTUZLRDNINE0yRC4u",
+    "itr_checklist": "https://forms.office.com/Pages/ResponsePage.aspx?id=DQSIkWdsW0yxEjajBLZtrQAAAAAAAAAAAAMAAC4DNplUQjY1WEtZRkxUNkNGQ1g3OUdYWjY5WEFINC4u"
+  },
+  "tasks_master": [
+    {
+      "task_id": 1,
+      "name": "Application for TAN - Fresh",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Documents, Preparation And Delivery Of Bill & Receipt, Signature Of Customer On Application Form"
+        },
+        {
+          "order": 2,
+          "step": "Preparation Of Form 49 B & Payment of Fees"
+        },
+        {
+          "order": 3,
+          "step": "Submission Of Form 49 B"
+        },
+        {
+          "order": 4,
+          "step": "Checking The Status Online"
+        },
+        {
+          "order": 5,
+          "step": "Receiving Copy Of TAN Certificate / Letter From The Clients"
+        }
+      ]
+    },
+    {
+      "task_id": 2,
+      "name": "Application for PAN Card - Fresh",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Documents, Preparation And Delivery Of Bill & Receipt, Signature Of Customer On Application Form"
+        },
+        {
+          "order": 2,
+          "step": "Preparation Of Form 49 A"
+        },
+        {
+          "order": 3,
+          "step": "Submission Of Form 49 A"
+        },
+        {
+          "order": 4,
+          "step": "Checking The Status Online"
+        },
+        {
+          "order": 5,
+          "step": "Receiving Copy Of PAN Card From The Clients"
+        }
+      ]
+    },
+    {
+      "task_id": 3,
+      "name": "TDS Return Quarterly - Form 26Q",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": true,
+      "frequency": "quarterly",
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Details & Documents - Follow Up"
+        },
+        {
+          "order": 2,
+          "step": "Calculation & Workings"
+        },
+        {
+          "order": 3,
+          "step": "Preparation Of Challan And Intimation Payment Of Tds to Clients"
+        },
+        {
+          "order": 4,
+          "step": "Preparation Of Form In E-TDS Software"
+        },
+        {
+          "order": 5,
+          "step": "Customer Sign On Form 27A & Delivery Of Bill"
+        },
+        {
+          "order": 6,
+          "step": "Submission Of Return"
+        }
+      ]
+    },
+    {
+      "task_id": 4,
+      "name": "Application for Trust Registration U/S 10A i.e. 12 AA Certificate",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Documents for 12AA Application"
+        },
+        {
+          "order": 2,
+          "step": "Preparation Of Form 10A"
+        },
+        {
+          "order": 3,
+          "step": "Submission Of Three Years Audit Report To Charity Commission"
+        },
+        {
+          "order": 4,
+          "step": "Submission Of Form 10A"
+        },
+        {
+          "order": 5,
+          "step": "Receiving Copy Of 12AA Certificate From The Clients"
+        }
+      ]
+    },
+    {
+      "task_id": 5,
+      "name": "TDS Return Quarterly - Form 27Q",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": true,
+      "frequency": "quarterly",
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Details & Documents - Follow Up"
+        },
+        {
+          "order": 2,
+          "step": "Calculation & Workings"
+        },
+        {
+          "order": 3,
+          "step": "Preparation Of Challan And Intimation Payment Of Tds to Clients"
+        },
+        {
+          "order": 4,
+          "step": "Preparation Of Form In E-TDS Software"
+        },
+        {
+          "order": 5,
+          "step": "Customer Sign On Form 27A & Delivery Of Bill"
+        },
+        {
+          "order": 6,
+          "step": "Submission Of Return"
+        }
+      ]
+    },
+    {
+      "task_id": 6,
+      "name": "Statutory Company Audit",
+      "department_id": 4,
+      "department_name": "Audit & Assurance",
+      "is_recurring": true,
+      "frequency": "yearly",
+      "hsn_sac": "998221",
+      "udin_required": true,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Follow Up-Collection Of Documents And Books"
+        },
+        {
+          "order": 2,
+          "step": "Accounting,Vouching And Routine Audit"
+        },
+        {
+          "order": 3,
+          "step": "Ledger Scrutiny"
+        },
+        {
+          "order": 4,
+          "step": "Finalisation Of Accounts"
+        },
+        {
+          "order": 5,
+          "step": "Preparation Of Audit Report"
+        },
+        {
+          "order": 6,
+          "step": "Delivery Of Report"
+        }
+      ]
+    },
+    {
+      "task_id": 7,
+      "name": "Trust Audit / NGO Audit",
+      "department_id": 4,
+      "department_name": "Audit & Assurance",
+      "is_recurring": true,
+      "frequency": "yearly",
+      "hsn_sac": "998221",
+      "udin_required": true,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Follow Up-Collection Of Documents And Books"
+        },
+        {
+          "order": 2,
+          "step": "Accounting,Vouching And Routine Audit"
+        },
+        {
+          "order": 3,
+          "step": "Ledger Scrutiny"
+        },
+        {
+          "order": 4,
+          "step": "Preparation Of Audit Report"
+        },
+        {
+          "order": 5,
+          "step": "Customer Signature On Audit Reports And Delivery Of Bill"
+        },
+        {
+          "order": 6,
+          "step": "Delivery Of Report"
+        },
+        {
+          "order": 7,
+          "step": "Submission Of Trust Audit Report To Charity Commission"
+        }
+      ]
+    },
+    {
+      "task_id": 8,
+      "name": "VAT / CST Audit",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": true,
+      "frequency": "yearly",
+      "hsn_sac": "998231",
+      "udin_required": true,
+      "is_active": false,
+      "is_legacy_tax": true,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Documents And Books - Follow Up"
+        },
+        {
+          "order": 2,
+          "step": "Vouching And Routine Audit"
+        },
+        {
+          "order": 3,
+          "step": "Preparation Of Annexures"
+        },
+        {
+          "order": 4,
+          "step": "Preparation Of Audit Report - Form 704"
+        },
+        {
+          "order": 5,
+          "step": "Customer Signature On Audit Reports And Delivery Of Bill"
+        },
+        {
+          "order": 6,
+          "step": "Delivery Of Report"
+        }
+      ]
+    },
+    {
+      "task_id": 9,
+      "name": "VAT / CST Return Filing Monthly",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": true,
+      "frequency": "monthly",
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": false,
+      "is_legacy_tax": true,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Documents And Papers - Follow Up"
+        },
+        {
+          "order": 2,
+          "step": "Preparation Of Sales and Purchase Register and Workings"
+        },
+        {
+          "order": 3,
+          "step": "Preparation Of Challan And Payment Of Tax If Any"
+        },
+        {
+          "order": 4,
+          "step": "Preparation Of VAT / CST Return Forms"
+        },
+        {
+          "order": 5,
+          "step": "E-Filing Of Vat Return on Portal And Receipt Of Acknowledgement"
+        },
+        {
+          "order": 6,
+          "step": "Customer Sign on Acknowledgement of Return & Delivery Of Bill"
+        }
+      ]
+    },
+    {
+      "task_id": 10,
+      "name": "Income Tax Return for Non Audit",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": true,
+      "frequency": "yearly",
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Documents & Details - Follow Up"
+        },
+        {
+          "order": 2,
+          "step": "Login Income Tax Portal & Download 26AS, AIS and TIS"
+        },
+        {
+          "order": 3,
+          "step": "Accounting In Tally / Excel Templetes"
+        },
+        {
+          "order": 4,
+          "step": "Preparation Of ITR in Winman"
+        },
+        {
+          "order": 5,
+          "step": "Preparation Of Challan and/or Payment Of Tax, If Any"
+        },
+        {
+          "order": 6,
+          "step": "E-Verification of Return and Delivery of Fees Note"
+        },
+        {
+          "order": 7,
+          "step": "Delivery Of Customer Copy After Receipt of Fees"
+        }
+      ]
+    },
+    {
+      "task_id": 11,
+      "name": "Income Tax Return for Audit",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": true,
+      "frequency": "yearly",
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Login Income Tax Portal & Download 26AS, AIS and TIS"
+        },
+        {
+          "order": 2,
+          "step": "Verify Audit is Completed and Accounts are Ready"
+        },
+        {
+          "order": 3,
+          "step": "Accounting In Tally / Excel Templetes"
+        },
+        {
+          "order": 4,
+          "step": "Preparation Of ITR in Winman"
+        },
+        {
+          "order": 5,
+          "step": "Preparation Of Challan and/or Payment Of Tax, If Any"
+        },
+        {
+          "order": 6,
+          "step": "E-Verification of Return and Delivery of Fees Note"
+        },
+        {
+          "order": 7,
+          "step": "Delivery Of Customer Copy After Receipt of Fees"
+        }
+      ]
+    },
+    {
+      "task_id": 12,
+      "name": "VAT / CST Return Filing Annualy",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": true,
+      "frequency": "yearly",
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": false,
+      "is_legacy_tax": true,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Calculation And Preparation Of Annual Return after Form 704"
+        },
+        {
+          "order": 2,
+          "step": "Preparation Of Challan And Payment Of Tax If Any"
+        },
+        {
+          "order": 3,
+          "step": "E-Filing Of VAT / CST Return And Receipt Of Acknowledgement"
+        },
+        {
+          "order": 4,
+          "step": "Customer Sign on Acknowledgement of Return & Delivery Of Bill"
+        }
+      ]
+    },
+    {
+      "task_id": 13,
+      "name": "TDS Return Quarterly - Form 24Q",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": true,
+      "frequency": "quarterly",
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Details & Documents - Follow Up"
+        },
+        {
+          "order": 2,
+          "step": "Calculation & Workings"
+        },
+        {
+          "order": 3,
+          "step": "Preparation Of Challan And Intimation Payment Of Tds to Clients"
+        },
+        {
+          "order": 4,
+          "step": "Preparation Of Form In E-TDS Software"
+        },
+        {
+          "order": 5,
+          "step": "Customer Sign On Form 27A & Delivery Of Bill"
+        },
+        {
+          "order": 6,
+          "step": "Submission Of Return"
+        }
+      ]
+    },
+    {
+      "task_id": 14,
+      "name": "Company Incorporation",
+      "department_id": 6,
+      "department_name": "ROC / MCA",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998219",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Documents"
+        },
+        {
+          "order": 2,
+          "step": "Application For DIN & DSC"
+        },
+        {
+          "order": 3,
+          "step": "Application For Approval Of Name On MCA Portal"
+        },
+        {
+          "order": 4,
+          "step": "Preparation Of Documents - MOA, AOA"
+        },
+        {
+          "order": 5,
+          "step": "Sign Of Directors On Documents - Moa, Aoa And Delivery Of Bill"
+        },
+        {
+          "order": 6,
+          "step": "Application For Company Incorporation In Form On MCA Protal"
+        },
+        {
+          "order": 7,
+          "step": "Receipt Of CIN Number, PAN and TAN on Incorporation Certificate"
+        }
+      ]
+    },
+    {
+      "task_id": 15,
+      "name": "Fresh Credit Facility",
+      "department_id": 7,
+      "department_name": "Bank Finance / CMA",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "997156",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Understanding Nature Of Credit Facilty Required By Client"
+        },
+        {
+          "order": 2,
+          "step": "Collection Of Necessary Documents"
+        },
+        {
+          "order": 3,
+          "step": "Preparation Of Project Report / CMA Data"
+        },
+        {
+          "order": 4,
+          "step": "Preparation Of Loan File"
+        },
+        {
+          "order": 5,
+          "step": "Sumbmission Of Loan File With Bank"
+        },
+        {
+          "order": 6,
+          "step": "Follow Up With Bank And Taking Necessary Remedial Action"
+        },
+        {
+          "order": 7,
+          "step": "Compliance Of Terms And Condition As Per Sanction Letter"
+        }
+      ]
+    },
+    {
+      "task_id": 16,
+      "name": "Renewal Of Credit Facility-CMA Data",
+      "department_id": 7,
+      "department_name": "Bank Finance / CMA",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "997156",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Understanding Nature Of Credit Facilty Required By Client"
+        },
+        {
+          "order": 2,
+          "step": "Collection Of Necessary Documents"
+        },
+        {
+          "order": 3,
+          "step": "Preparation Of Project Report/ Cma Data"
+        },
+        {
+          "order": 4,
+          "step": "Sumbission With Bank"
+        },
+        {
+          "order": 5,
+          "step": "Compliance Of Terms And Condition As Per Sanction Letter"
+        }
+      ]
+    },
+    {
+      "task_id": 17,
+      "name": "Enhancement Of Credit Facility",
+      "department_id": 7,
+      "department_name": "Bank Finance / CMA",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "997156",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Understanding Nature Of Credit Facily Required By Client"
+        },
+        {
+          "order": 2,
+          "step": "Collection Of Necessary Documents"
+        },
+        {
+          "order": 3,
+          "step": "Preparation Of Project Report/ Cma Data"
+        },
+        {
+          "order": 4,
+          "step": "Sumbission With Bank"
+        },
+        {
+          "order": 5,
+          "step": "Compliance Of Terms And Condition As Per Sanction Letter"
+        }
+      ]
+    },
+    {
+      "task_id": 18,
+      "name": "Fixed Assets Certificate",
+      "department_id": 5,
+      "department_name": "Certifications",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998216",
+      "udin_required": true,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collect Details Required For Certifcate Preparation"
+        },
+        {
+          "order": 2,
+          "step": "Phsycial Verification Of Fixed Assets"
+        },
+        {
+          "order": 3,
+          "step": "Prepare Certificate"
+        },
+        {
+          "order": 4,
+          "step": "Call The Client To Collect The Certificate And Bill"
+        }
+      ]
+    },
+    {
+      "task_id": 19,
+      "name": "Subsidy Certificate",
+      "department_id": 5,
+      "department_name": "Certifications",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998216",
+      "udin_required": true,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collect Details Required For Certifcate Preparation"
+        },
+        {
+          "order": 2,
+          "step": "Prepare Certificate"
+        },
+        {
+          "order": 3,
+          "step": "Call The Client To Collect The Certificate And Bill"
+        }
+      ]
+    },
+    {
+      "task_id": 20,
+      "name": "Documents Certification",
+      "department_id": 5,
+      "department_name": "Certifications",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998216",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Verify Photo Copy Of Documents With Orginal"
+        },
+        {
+          "order": 2,
+          "step": "Put CA Certified Seal On The Photo Copy"
+        },
+        {
+          "order": 3,
+          "step": "Call The Client To Collect The Certified Document, Orginal And Bill"
+        }
+      ]
+    },
+    {
+      "task_id": 21,
+      "name": "Form 15CA And CA Certificate",
+      "department_id": 5,
+      "department_name": "Certifications",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998216",
+      "udin_required": true,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collect Details Required For Certifcate Preparation"
+        },
+        {
+          "order": 2,
+          "step": "Fill Up Details In Form 15CB"
+        },
+        {
+          "order": 3,
+          "step": "Fill Up And Submit Details In Form 15CA Online"
+        },
+        {
+          "order": 4,
+          "step": "Call The Client To Collect The Certificate And Bill"
+        }
+      ]
+    },
+    {
+      "task_id": 22,
+      "name": "Other Misc Certificate",
+      "department_id": 5,
+      "department_name": "Certifications",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998216",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collect Details Required For Certifcate Preparation"
+        },
+        {
+          "order": 2,
+          "step": "Prepare Certificate"
+        },
+        {
+          "order": 3,
+          "step": "Call The Client To Collect The Certificate And Bill"
+        }
+      ]
+    },
+    {
+      "task_id": 23,
+      "name": "Application for TAN Correction",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collect Details And Documents Required And Fees"
+        },
+        {
+          "order": 2,
+          "step": "Fill Up The TAN Correction Application Form  & Payment of Fees"
+        },
+        {
+          "order": 3,
+          "step": "Submit The Application"
+        },
+        {
+          "order": 4,
+          "step": "Check Status Of Correction Application Online"
+        },
+        {
+          "order": 5,
+          "step": "Collect Intimation Letter From Client"
+        }
+      ]
+    },
+    {
+      "task_id": 24,
+      "name": "TCS Return Quarterly - Form 27EQ",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": true,
+      "frequency": "quarterly",
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Details & Documents - Follow Up"
+        },
+        {
+          "order": 2,
+          "step": "Calculation & Workings"
+        },
+        {
+          "order": 3,
+          "step": "Preparation Of Challan And Intimation Payment Of Tds to Clients"
+        },
+        {
+          "order": 4,
+          "step": "Preparation Of Form In E-TDS Software"
+        },
+        {
+          "order": 5,
+          "step": "Customer Sign On Form 27A & Delivery Of Bill"
+        },
+        {
+          "order": 6,
+          "step": "Submission Of Return"
+        }
+      ]
+    },
+    {
+      "task_id": 25,
+      "name": "TDS / TCS Correction Return",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Download The Correction File"
+        },
+        {
+          "order": 2,
+          "step": "Rectify The Errors"
+        },
+        {
+          "order": 3,
+          "step": "Generate E - Return & Form 27A And Get It Signed"
+        },
+        {
+          "order": 4,
+          "step": "Submit To The Department With Cd Or Pendrive"
+        }
+      ]
+    },
+    {
+      "task_id": 26,
+      "name": "Form 15G & 15 H Returns",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": true,
+      "frequency": "quarterly",
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collect Necessary Documents"
+        },
+        {
+          "order": 2,
+          "step": "Fill Up Form 15G Or 15H On Income Tax Portal"
+        },
+        {
+          "order": 3,
+          "step": "Submit after Verification on Income Tax Portal"
+        }
+      ]
+    },
+    {
+      "task_id": 27,
+      "name": "TDS Notice Reply",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Study Notice"
+        },
+        {
+          "order": 2,
+          "step": "Take Remedial Actions Necessary"
+        },
+        {
+          "order": 3,
+          "step": "Prepare A Reply Letter"
+        },
+        {
+          "order": 4,
+          "step": "Submit To The Department"
+        }
+      ]
+    },
+    {
+      "task_id": 28,
+      "name": "Application for Service Amendment of ST-2",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": false,
+      "is_legacy_tax": true,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Documents And Finalisation Of Amendments"
+        },
+        {
+          "order": 2,
+          "step": "Preparation Of Form ST-1"
+        },
+        {
+          "order": 3,
+          "step": "Submission Of Form ST-1"
+        },
+        {
+          "order": 4,
+          "step": "Checking The Status Online"
+        },
+        {
+          "order": 5,
+          "step": "If ST-2 Is Approved Then Go To Department & Collect The Cerificate Or If There Is Any Querry Sort Out The Querry And Collect The Cerificate"
+        }
+      ]
+    },
+    {
+      "task_id": 29,
+      "name": "Application for Service Surrender of ST-2",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": false,
+      "is_legacy_tax": true,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Prepare Indemnty Bond, Autority Letter, Covering Letter"
+        },
+        {
+          "order": 2,
+          "step": "Submit Online Request For Surrende Of ST - 2"
+        },
+        {
+          "order": 3,
+          "step": "Submit The Documents With Department If There Is Any Querry Sort Out The Querry."
+        },
+        {
+          "order": 4,
+          "step": "File The Acknoweldgement"
+        }
+      ]
+    },
+    {
+      "task_id": 30,
+      "name": "Serach ROC Public Document / Report",
+      "department_id": 6,
+      "department_name": "ROC / MCA",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998219",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Pay Requisite Fees For Viewing Public Documents"
+        },
+        {
+          "order": 2,
+          "step": "Download Necessary Documents"
+        },
+        {
+          "order": 3,
+          "step": "Prepare Search Report"
+        },
+        {
+          "order": 4,
+          "step": "Call The Client To Collect The Report & Collect The Bill"
+        }
+      ]
+    },
+    {
+      "task_id": 31,
+      "name": "Charge Creation",
+      "department_id": 6,
+      "department_name": "ROC / MCA",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998219",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collect Necessary Documents"
+        },
+        {
+          "order": 2,
+          "step": "Fill Up The Form For Charge Creation"
+        },
+        {
+          "order": 3,
+          "step": "Upload The Form By Paying The Requisite Fees"
+        },
+        {
+          "order": 4,
+          "step": "Check Online Transaction Status"
+        }
+      ]
+    },
+    {
+      "task_id": 32,
+      "name": "Change In Director",
+      "department_id": 6,
+      "department_name": "ROC / MCA",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998219",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collect Necessary Documents"
+        },
+        {
+          "order": 2,
+          "step": "Application For DIN"
+        },
+        {
+          "order": 3,
+          "step": "Application Of DSC"
+        },
+        {
+          "order": 4,
+          "step": "Fill Up Applicable Form"
+        },
+        {
+          "order": 5,
+          "step": "Upload The Form By Paying The Requisite Fees"
+        },
+        {
+          "order": 6,
+          "step": "Check Online Transaction Status"
+        }
+      ]
+    },
+    {
+      "task_id": 33,
+      "name": "Change In Authorised Capital",
+      "department_id": 6,
+      "department_name": "ROC / MCA",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998219",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collect Necessary Documents"
+        },
+        {
+          "order": 2,
+          "step": "Prepare Amended MOA"
+        },
+        {
+          "order": 3,
+          "step": "Fill Up Applicable Form"
+        },
+        {
+          "order": 4,
+          "step": "Upload The Form By Paying The Requisite Fees"
+        },
+        {
+          "order": 5,
+          "step": "Check Online Transaction Status"
+        }
+      ]
+    },
+    {
+      "task_id": 34,
+      "name": "Reappointment Of Company Statutory Auditor",
+      "department_id": 6,
+      "department_name": "ROC / MCA",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998219",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Pass Ordinary Resolution"
+        },
+        {
+          "order": 2,
+          "step": "Fill Up The Applicable Form"
+        },
+        {
+          "order": 3,
+          "step": "Upload The Form By Paying The Requisite Fees"
+        },
+        {
+          "order": 4,
+          "step": "Check Online Transaction Status"
+        }
+      ]
+    },
+    {
+      "task_id": 35,
+      "name": "Annual Return Filling",
+      "department_id": 6,
+      "department_name": "ROC / MCA",
+      "is_recurring": true,
+      "frequency": "yearly",
+      "hsn_sac": "998219",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Preparation Of Company Audit Report, Director Report, Annual Report."
+        },
+        {
+          "order": 2,
+          "step": "Getting The Above Document Signed By At Least Two Director"
+        },
+        {
+          "order": 3,
+          "step": "Scanning The Signed Documents"
+        },
+        {
+          "order": 4,
+          "step": "Filling The MCA 21 Form"
+        },
+        {
+          "order": 5,
+          "step": "Uploading The Form And Payment Of Requisite Fees"
+        }
+      ]
+    },
+    {
+      "task_id": 36,
+      "name": "Application for VAT/ CST - Registration",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": false,
+      "is_legacy_tax": true,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collect Details And Documents Required alongwith Fees"
+        },
+        {
+          "order": 2,
+          "step": "Create Temparary Profile with MVAT Website and Start Fill Up The Application Forms"
+        },
+        {
+          "order": 3,
+          "step": "Compile The Application Form With Relevent Document Uploaded"
+        },
+        {
+          "order": 4,
+          "step": "Submit The Application To The Department"
+        },
+        {
+          "order": 5,
+          "step": "Generation Of VAT / CST Certificate"
+        },
+        {
+          "order": 6,
+          "step": "Call The Client To Collect The Certificate & Pay The Fees If Not Paid At The Time Of Application"
+        }
+      ]
+    },
+    {
+      "task_id": 37,
+      "name": "Application for VAT / CST - Surrender / Cancellation",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": false,
+      "is_legacy_tax": true,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Get The Orginal VAT / CST Certificate Form The Client"
+        },
+        {
+          "order": 2,
+          "step": "Fill Up The Surrender Application Form Online on MVAT Portal & Authority Letter"
+        },
+        {
+          "order": 3,
+          "step": "Submit The Application Form"
+        },
+        {
+          "order": 4,
+          "step": "Follow Up Action For Surrender Applicaton With Department"
+        },
+        {
+          "order": 5,
+          "step": "Intimate The Client That VAT / CST Has Been Surrender And Pay The Fees"
+        }
+      ]
+    },
+    {
+      "task_id": 38,
+      "name": "Application for VAT Composition Scheme",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": false,
+      "is_legacy_tax": true,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collect The Required Documents For Application"
+        },
+        {
+          "order": 2,
+          "step": "Prepare The Compositon Scheme Application Form & Authority Letter"
+        },
+        {
+          "order": 3,
+          "step": "Get The Above Documents Signed"
+        },
+        {
+          "order": 4,
+          "step": "Submit The Application With The Department"
+        },
+        {
+          "order": 5,
+          "step": "Obtain The Composition Scheme License / Approval"
+        }
+      ]
+    },
+    {
+      "task_id": 39,
+      "name": "Conversion Composition To Regular",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Request Letter  For The Conversion"
+        },
+        {
+          "order": 2,
+          "step": "Submited The Letter With Department"
+        },
+        {
+          "order": 3,
+          "step": "Follow On The Same"
+        },
+        {
+          "order": 4,
+          "step": "Check Online For The Status Of Conversion"
+        }
+      ]
+    },
+    {
+      "task_id": 40,
+      "name": "Conversion Regular To Composition",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Request Letter  For The Conversion"
+        },
+        {
+          "order": 2,
+          "step": "Submited The Letter With Department"
+        },
+        {
+          "order": 3,
+          "step": "Follow On The Same"
+        },
+        {
+          "order": 4,
+          "step": "Check Online For The Status Of Conversion"
+        }
+      ]
+    },
+    {
+      "task_id": 41,
+      "name": "Application for PAN Card Correction",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Documents, Sign Of Customer On Application Form"
+        },
+        {
+          "order": 2,
+          "step": "Preparation Of Form 49 A & Payment of Fees"
+        },
+        {
+          "order": 3,
+          "step": "Submission Of Form 49 A"
+        },
+        {
+          "order": 4,
+          "step": "Checking The Status Online"
+        },
+        {
+          "order": 5,
+          "step": "Receiving Copy Of PAN Card From The Clients"
+        }
+      ]
+    },
+    {
+      "task_id": 42,
+      "name": "Application for Service Tax ST-1",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": false,
+      "is_legacy_tax": true,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Documents And Finalisation Of Service Category"
+        },
+        {
+          "order": 2,
+          "step": "Preparation, Review & Customer Signature On Form ST-1"
+        },
+        {
+          "order": 3,
+          "step": "Submission Of Form ST-1"
+        },
+        {
+          "order": 4,
+          "step": "If ST-2 Is Approved Then Go To Department & Collect The Cerificate Or If There Is Any Querry Short Out The Querry And Collect The Cerificate"
+        },
+        {
+          "order": 5,
+          "step": "Delivery Of Original Copy To The Customer"
+        }
+      ]
+    },
+    {
+      "task_id": 43,
+      "name": "Correction In Tax Audit Report under Income Tax Act 1961",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": true,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Follow Up-Collection Of Documents And Books"
+        },
+        {
+          "order": 2,
+          "step": "Accounting-Vouching And Routine Audit"
+        },
+        {
+          "order": 3,
+          "step": "Solution Of Querries & Correction In Audit Report"
+        },
+        {
+          "order": 4,
+          "step": "Ledger Scrutiny"
+        },
+        {
+          "order": 5,
+          "step": "Finalisation Of Accounts"
+        },
+        {
+          "order": 6,
+          "step": "Preparation Of Audit Report"
+        }
+      ]
+    },
+    {
+      "task_id": 44,
+      "name": "Excise Monthly Tax Payment / Return Filing",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": true,
+      "frequency": "monthly",
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": false,
+      "is_legacy_tax": true,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Excise Monthly Tax Payment / Return Filing"
+        }
+      ]
+    },
+    {
+      "task_id": 45,
+      "name": "TDS / TCS Payment Monthly Reminders",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": true,
+      "frequency": "monthly",
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "TDS / TCS Payment Monthly Reminders - Email / Whatsapp"
+        }
+      ]
+    },
+    {
+      "task_id": 46,
+      "name": "Account Writing",
+      "department_id": 1,
+      "department_name": "Accounting",
+      "is_recurring": true,
+      "frequency": "yearly",
+      "hsn_sac": "998222",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Account Preparing"
+        }
+      ]
+    },
+    {
+      "task_id": 47,
+      "name": "Adjournemnt Letter / Application",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Prepare and Review Of Letter"
+        },
+        {
+          "order": 2,
+          "step": "Submission To Income Tax Department / Web Portal"
+        }
+      ]
+    },
+    {
+      "task_id": 48,
+      "name": "Appeal Before CIT(A) And Stay Of Demand",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Documents and Its Analysis"
+        },
+        {
+          "order": 2,
+          "step": "Preparation of Grounds of Appeal & Submissions"
+        },
+        {
+          "order": 3,
+          "step": "Application Of Appeal in Form 35 and Payment of Applicable Fees"
+        },
+        {
+          "order": 4,
+          "step": "Submission of Appeal on Portal"
+        }
+      ]
+    },
+    {
+      "task_id": 49,
+      "name": "Application for Non Receipt Of Refund",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Submission For Re-Issue Of Refund"
+        },
+        {
+          "order": 2,
+          "step": "Refund Received Date on Record"
+        }
+      ]
+    },
+    {
+      "task_id": 50,
+      "name": "Application for Rectification Of Mistake",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Submission Of Application For Rectification Of Mistake"
+        },
+        {
+          "order": 2,
+          "step": "Rectification Of Mistake Confirmed"
+        }
+      ]
+    },
+    {
+      "task_id": 51,
+      "name": "Income Tax Assessment Proceeding U/S 142(1)",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Documents"
+        },
+        {
+          "order": 2,
+          "step": "Preparation For Submission Of Letter"
+        },
+        {
+          "order": 3,
+          "step": "Presentation In Hearing"
+        },
+        {
+          "order": 4,
+          "step": "Further Requirement Of Hearing"
+        },
+        {
+          "order": 5,
+          "step": "Finalisation Of Assessment"
+        }
+      ]
+    },
+    {
+      "task_id": 52,
+      "name": "Download and Mail Form 26AS",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Download and Mail Form 26AS"
+        }
+      ]
+    },
+    {
+      "task_id": 53,
+      "name": "Notice U/S 201-TDS",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Download And Check Mail"
+        },
+        {
+          "order": 2,
+          "step": "Collection Of Documents"
+        },
+        {
+          "order": 3,
+          "step": "Payment Of Tax"
+        },
+        {
+          "order": 4,
+          "step": "Preparation Of Revise Return"
+        },
+        {
+          "order": 5,
+          "step": "Submission Of Revised Return"
+        }
+      ]
+    },
+    {
+      "task_id": 54,
+      "name": "Notice U/S 221-TDS",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Download And Check Mail"
+        },
+        {
+          "order": 2,
+          "step": "Collection Of Documents"
+        },
+        {
+          "order": 3,
+          "step": "Payment Of Tax"
+        },
+        {
+          "order": 4,
+          "step": "Preparation Of Revised Return"
+        },
+        {
+          "order": 5,
+          "step": "Submission Of Revised Return"
+        }
+      ]
+    },
+    {
+      "task_id": 55,
+      "name": "Other Income Tax Notice Reply",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Document & Information"
+        },
+        {
+          "order": 2,
+          "step": "Preparation Of Reply"
+        },
+        {
+          "order": 3,
+          "step": "Submission To Department"
+        }
+      ]
+    },
+    {
+      "task_id": 56,
+      "name": "Reply To Advance Tax Reminder Notice",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Estimate Of Income & Taxes and Intimate To Customer"
+        },
+        {
+          "order": 2,
+          "step": "File the Reply on Portal  / Pay Advance Tax"
+        }
+      ]
+    },
+    {
+      "task_id": 57,
+      "name": "Revised Income Tax Return",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Data for Revision in Return"
+        },
+        {
+          "order": 2,
+          "step": "Preparation Of Revised ITR in Winman"
+        },
+        {
+          "order": 3,
+          "step": "Preparation Of Challan and/or Payment Of Tax, If Any"
+        },
+        {
+          "order": 4,
+          "step": "E-Verification of Return and Delivery of Fees Note"
+        },
+        {
+          "order": 5,
+          "step": "Delivery Of Customer Copy After Receipt of Fees"
+        }
+      ]
+    },
+    {
+      "task_id": 58,
+      "name": "Rectification Of Income Tax Return",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Analysis Of Notice amd Approval of Analysis for Rectification"
+        },
+        {
+          "order": 2,
+          "step": "Preparation Of Rectified ITR in Winman"
+        },
+        {
+          "order": 3,
+          "step": "Preparation Of Challan and/or Payment Of Tax, If Any"
+        },
+        {
+          "order": 4,
+          "step": "E-Verification of Return and Delivery of Fees Note"
+        },
+        {
+          "order": 5,
+          "step": "Delivery Of Customer Copy After Receipt of Fees"
+        }
+      ]
+    },
+    {
+      "task_id": 59,
+      "name": "Advance Tax Reminder Quarterly",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": true,
+      "frequency": "quarterly",
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Send Msg Whatsapp / Email  and Call for Advance Tax"
+        }
+      ]
+    },
+    {
+      "task_id": 60,
+      "name": "Amendment In Parnership Deed And Registration With ROF",
+      "department_id": 10,
+      "department_name": "Other / Misc",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998216",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Document & Create Profile on ROF Portal"
+        },
+        {
+          "order": 2,
+          "step": "Registration Of Amendment With ROF Portal"
+        }
+      ]
+    },
+    {
+      "task_id": 61,
+      "name": "Application for Excise No",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": false,
+      "is_legacy_tax": true,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Documents"
+        },
+        {
+          "order": 2,
+          "step": "Submission Of Application To Excise Department"
+        },
+        {
+          "order": 3,
+          "step": "Obtaining Excise No. From Department"
+        },
+        {
+          "order": 4,
+          "step": "Excise No. Office Copy And Party Copy"
+        }
+      ]
+    },
+    {
+      "task_id": 62,
+      "name": "Application for Service Tax Refund",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": false,
+      "is_legacy_tax": true,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Required Document"
+        },
+        {
+          "order": 2,
+          "step": "Sumission To The Department"
+        },
+        {
+          "order": 3,
+          "step": "Receiving Refund From Department"
+        }
+      ]
+    },
+    {
+      "task_id": 63,
+      "name": "Application for SSI",
+      "department_id": 3,
+      "department_name": "Registrations & Deeds",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998216",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Document"
+        },
+        {
+          "order": 2,
+          "step": "Applying For SSI"
+        },
+        {
+          "order": 3,
+          "step": "Acknowledgement Of SSI No"
+        }
+      ]
+    },
+    {
+      "task_id": 64,
+      "name": "Change In Reg Office",
+      "department_id": 6,
+      "department_name": "ROC / MCA",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998219",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collect Document"
+        },
+        {
+          "order": 2,
+          "step": "Fill Up Applicable Form"
+        },
+        {
+          "order": 3,
+          "step": "Check Online Status"
+        }
+      ]
+    },
+    {
+      "task_id": 65,
+      "name": "Company Take Over And Merger",
+      "department_id": 6,
+      "department_name": "ROC / MCA",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998219",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collect Necessary Document"
+        },
+        {
+          "order": 2,
+          "step": "Fill Up Applicable Form"
+        },
+        {
+          "order": 3,
+          "step": "Check Status"
+        }
+      ]
+    },
+    {
+      "task_id": 66,
+      "name": "Application for Surrendering PAN Card",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Documents"
+        },
+        {
+          "order": 2,
+          "step": "Submit Document To Department For Cancellation"
+        },
+        {
+          "order": 3,
+          "step": "Acknowledgement Of PAN Card Surrender"
+        }
+      ]
+    },
+    {
+      "task_id": 67,
+      "name": "Stock Audit/ Inspection",
+      "department_id": 4,
+      "department_name": "Audit & Assurance",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998221",
+      "udin_required": true,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Inform Client"
+        },
+        {
+          "order": 2,
+          "step": "Data Collection And Site Visit"
+        },
+        {
+          "order": 3,
+          "step": "Preparation Of Report"
+        },
+        {
+          "order": 4,
+          "step": "Delivery To Bank"
+        }
+      ]
+    },
+    {
+      "task_id": 68,
+      "name": "Tax Audit Report under Income Tax Act 1961",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": true,
+      "frequency": "yearly",
+      "hsn_sac": "998232",
+      "udin_required": true,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Follow Up - Collection of Documents, Books & Back Up"
+        },
+        {
+          "order": 2,
+          "step": "Vouching Of Sales, Purchase & Expenses And Routine Audit"
+        },
+        {
+          "order": 3,
+          "step": "Ledger Scrutiny"
+        },
+        {
+          "order": 4,
+          "step": "Query Solution & Further Requirement Of Documents With It Requirement"
+        },
+        {
+          "order": 5,
+          "step": "Preparation Of Audit Report"
+        },
+        {
+          "order": 6,
+          "step": "Check / Review Of Audit Report"
+        },
+        {
+          "order": 7,
+          "step": "Final Print And Deliver For Signature"
+        },
+        {
+          "order": 8,
+          "step": "Collection Of Documents For Preparation Of Return"
+        },
+        {
+          "order": 9,
+          "step": "Preparation Of Computation Of Return & Tax Challan"
+        },
+        {
+          "order": 10,
+          "step": "Verification And Filling Of Return"
+        }
+      ]
+    },
+    {
+      "task_id": 69,
+      "name": "Statutory Branch Audit",
+      "department_id": 4,
+      "department_name": "Audit & Assurance",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998221",
+      "udin_required": true,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Bank Audit And Scrutiny As Per RBI Guideline"
+        },
+        {
+          "order": 2,
+          "step": "Report Submission To Bank"
+        }
+      ]
+    },
+    {
+      "task_id": 70,
+      "name": "Interim Audit Report September",
+      "department_id": 4,
+      "department_name": "Audit & Assurance",
+      "is_recurring": true,
+      "frequency": "yearly",
+      "hsn_sac": "998221",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Check Old Balance With Audit Report"
+        },
+        {
+          "order": 2,
+          "step": "Check Purchase, Sales  & Expenses"
+        },
+        {
+          "order": 3,
+          "step": "Check Excise & Vat Return With Books"
+        },
+        {
+          "order": 4,
+          "step": "Ledger Scrutiny"
+        },
+        {
+          "order": 5,
+          "step": "Solution Of Queries And Further Req. Of Documents"
+        },
+        {
+          "order": 6,
+          "step": "Stock Calculation Upto September"
+        },
+        {
+          "order": 7,
+          "step": "Back Up And Other Record In Audit File"
+        }
+      ]
+    },
+    {
+      "task_id": 71,
+      "name": "Interim Audit Report December",
+      "department_id": 4,
+      "department_name": "Audit & Assurance",
+      "is_recurring": true,
+      "frequency": "yearly",
+      "hsn_sac": "998221",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Check Previous Balance If Internal Audit Done Upto September"
+        },
+        {
+          "order": 2,
+          "step": "Check Purchase, Sales & Expenses"
+        },
+        {
+          "order": 3,
+          "step": "Check Excise And Vat Return With Books"
+        },
+        {
+          "order": 4,
+          "step": "Ledger Scrutiny"
+        },
+        {
+          "order": 5,
+          "step": "Stock Calculation Upto Dec"
+        },
+        {
+          "order": 6,
+          "step": "Solution Of Queries And Further Req Of Documents"
+        },
+        {
+          "order": 7,
+          "step": "Back Up And Other Record In Audit File"
+        }
+      ]
+    },
+    {
+      "task_id": 72,
+      "name": "Application for Partnership Firm Registration with ROF and Preparation Of Partnership Deed",
+      "department_id": 10,
+      "department_name": "Other / Misc",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998216",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Document and Create Profile with ROF"
+        },
+        {
+          "order": 2,
+          "step": "Fill Up Applicable Form A and Get Form A Notrised"
+        },
+        {
+          "order": 3,
+          "step": "Submission To The Department at Bandra"
+        },
+        {
+          "order": 4,
+          "step": "Obtaining Firm Registration in Next Six Months"
+        }
+      ]
+    },
+    {
+      "task_id": 73,
+      "name": "Excise Notice Reply",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": false,
+      "is_legacy_tax": true,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Documents"
+        },
+        {
+          "order": 2,
+          "step": "Reply Letter Of Notice"
+        },
+        {
+          "order": 3,
+          "step": "Further Requirement Of Department"
+        },
+        {
+          "order": 4,
+          "step": "Order Of Department"
+        }
+      ]
+    },
+    {
+      "task_id": 74,
+      "name": "Preparation Of Indemnity Bond",
+      "department_id": 3,
+      "department_name": "Registrations & Deeds",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998216",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Document"
+        },
+        {
+          "order": 2,
+          "step": "Preparing Indemnity Bond"
+        }
+      ]
+    },
+    {
+      "task_id": 75,
+      "name": "Preparation Of Rent Agreement",
+      "department_id": 3,
+      "department_name": "Registrations & Deeds",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "997212",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Document"
+        },
+        {
+          "order": 2,
+          "step": "Preparing Rent Agreement"
+        }
+      ]
+    },
+    {
+      "task_id": 76,
+      "name": "Preparation Of Will",
+      "department_id": 3,
+      "department_name": "Registrations & Deeds",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998216",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Document"
+        },
+        {
+          "order": 2,
+          "step": "Preparing Will"
+        }
+      ]
+    },
+    {
+      "task_id": 77,
+      "name": "Preparation Of Parneship Disolution Deed And Registration With OF",
+      "department_id": 10,
+      "department_name": "Other / Misc",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998216",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Document"
+        },
+        {
+          "order": 2,
+          "step": "Preparing Disolution Deed and Upload on ROF Portal & Get Required Form for Notarisation"
+        },
+        {
+          "order": 3,
+          "step": "Submission of All Physical to ROF"
+        }
+      ]
+    },
+    {
+      "task_id": 78,
+      "name": "Concurrent Bank Audit",
+      "department_id": 4,
+      "department_name": "Audit & Assurance",
+      "is_recurring": true,
+      "frequency": "monthly",
+      "hsn_sac": "998221",
+      "udin_required": true,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Visit and Verification of Data at Branch"
+        },
+        {
+          "order": 2,
+          "step": "Update and Verify Data in Audit Software of Bank"
+        },
+        {
+          "order": 3,
+          "step": "Review Of Report and Frezing of Report"
+        },
+        {
+          "order": 4,
+          "step": "Physical Report Submission to Bank"
+        }
+      ]
+    },
+    {
+      "task_id": 79,
+      "name": "Correction of Project Report",
+      "department_id": 7,
+      "department_name": "Bank Finance / CMA",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "997156",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collect Details Required For Report Preparation"
+        },
+        {
+          "order": 2,
+          "step": "Prepare Report with Correction"
+        },
+        {
+          "order": 3,
+          "step": "Call The Client To Collect The Certificate And Bill"
+        }
+      ]
+    },
+    {
+      "task_id": 80,
+      "name": "Export Certificate",
+      "department_id": 5,
+      "department_name": "Certifications",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998216",
+      "udin_required": true,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Callection Of Document"
+        },
+        {
+          "order": 2,
+          "step": "Prepare Certificate"
+        },
+        {
+          "order": 3,
+          "step": "Call The Client To Collect The Certificate And Bill"
+        }
+      ]
+    },
+    {
+      "task_id": 81,
+      "name": "Project Report - Miscellaneous Work",
+      "department_id": 7,
+      "department_name": "Bank Finance / CMA",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "997156",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Project Report - Miscellaneous Work"
+        }
+      ]
+    },
+    {
+      "task_id": 82,
+      "name": "Turnover Certificate",
+      "department_id": 5,
+      "department_name": "Certifications",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998216",
+      "udin_required": true,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Turnover Certificate"
+        }
+      ]
+    },
+    {
+      "task_id": 83,
+      "name": "Net Worth Certificate/ Visa Certificate",
+      "department_id": 5,
+      "department_name": "Certifications",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998216",
+      "udin_required": true,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Net Worth Certificate/ Visa Certificate"
+        }
+      ]
+    },
+    {
+      "task_id": 84,
+      "name": "ROC Miscellaneous Work",
+      "department_id": 6,
+      "department_name": "ROC / MCA",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998219",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "ROC Miscellaneous Work"
+        }
+      ]
+    },
+    {
+      "task_id": 85,
+      "name": "Application for Amendment in VAT / CST Certificate",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": false,
+      "is_legacy_tax": true,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Compile The Application Form With Relevent Document Uploaded"
+        },
+        {
+          "order": 2,
+          "step": "Submit The Application To The Department"
+        },
+        {
+          "order": 3,
+          "step": "Generation Of VAT / CST Certificate"
+        },
+        {
+          "order": 4,
+          "step": "Call The Client To Collect The Certificate & Pay The Fees If Not Paid At The Time Of Application"
+        }
+      ]
+    },
+    {
+      "task_id": 86,
+      "name": "Application for Amendment in VAT / CST Composition Scheme",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": false,
+      "is_legacy_tax": true,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Compile The Application Form With Relevent Document Uploaded"
+        },
+        {
+          "order": 2,
+          "step": "Submit The Application To The Department"
+        },
+        {
+          "order": 3,
+          "step": "Generation Of VAT / CST Certificate"
+        },
+        {
+          "order": 4,
+          "step": "Call The Client To Collect The Certificate & Pay The Fees If Not Paid At The Time Of Application"
+        }
+      ]
+    },
+    {
+      "task_id": 87,
+      "name": "VAT / CST Monthly Payment Reminder",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": true,
+      "frequency": "monthly",
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": false,
+      "is_legacy_tax": true,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "VAT / CST Monthly Payment Reminder"
+        }
+      ]
+    },
+    {
+      "task_id": 88,
+      "name": "VAT / CST Quarterly Payment Reminder",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": true,
+      "frequency": "quarterly",
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": false,
+      "is_legacy_tax": true,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "VAT / CST Quarterly Payment Reminder"
+        }
+      ]
+    },
+    {
+      "task_id": 89,
+      "name": "VAT / CST Return Filing Quarterly",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": true,
+      "frequency": "quarterly",
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": false,
+      "is_legacy_tax": true,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Documents And Papers - Follow Up"
+        },
+        {
+          "order": 2,
+          "step": "Preparation Of Sales and Purchase Register and Workings"
+        },
+        {
+          "order": 3,
+          "step": "Preparation Of Challan And Payment Of Tax If Any"
+        },
+        {
+          "order": 4,
+          "step": "Preparation Of VAT / CST Return Forms"
+        },
+        {
+          "order": 5,
+          "step": "E-Filing Of Vat Return on Portal And Receipt Of Acknowledgement"
+        },
+        {
+          "order": 6,
+          "step": "Customer Sign on Acknowledgement of Return & Delivery Of Bill"
+        }
+      ]
+    },
+    {
+      "task_id": 90,
+      "name": "VAT / CST Revised Return Monthly/Quarterly",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": false,
+      "is_legacy_tax": true,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Calculation And Preparation Of Revised Return"
+        },
+        {
+          "order": 2,
+          "step": "Preparation Of Challan And Payment Of Tax If Any"
+        },
+        {
+          "order": 3,
+          "step": "E-Filing Of VAT / CST Return And Receipt Of Acknowledgement"
+        },
+        {
+          "order": 4,
+          "step": "Customer Sign on Acknowledgement of Return & Delivery Of Bill"
+        }
+      ]
+    },
+    {
+      "task_id": 91,
+      "name": "C Form Correction / Addition",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "C Form Correction / Addition"
+        }
+      ]
+    },
+    {
+      "task_id": 92,
+      "name": "Correction In VAT Audit Repport",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998231",
+      "udin_required": true,
+      "is_active": false,
+      "is_legacy_tax": true,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Correction In VAT Audit Report"
+        }
+      ]
+    },
+    {
+      "task_id": 93,
+      "name": "VAT / CST Notice Reply",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": false,
+      "is_legacy_tax": true,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Draft Reply against VAT / CST Notice and File same with Authorities"
+        }
+      ]
+    },
+    {
+      "task_id": 94,
+      "name": "Entry Tax Certificate",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Entry Tax Certificate"
+        }
+      ]
+    },
+    {
+      "task_id": 95,
+      "name": "VAT / CST Asseement Proceding",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": false,
+      "is_legacy_tax": true,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Attend and Submit Requirements during Vat Asseement Proceding"
+        }
+      ]
+    },
+    {
+      "task_id": 96,
+      "name": "VAT / CST Misc. Work",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": false,
+      "is_legacy_tax": true,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "VAT / CST Misc Work"
+        }
+      ]
+    },
+    {
+      "task_id": 97,
+      "name": "Account Writing Reminder",
+      "department_id": 1,
+      "department_name": "Accounting",
+      "is_recurring": true,
+      "frequency": "monthly",
+      "hsn_sac": "998222",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Account Writing Reminder"
+        }
+      ]
+    },
+    {
+      "task_id": 98,
+      "name": "Data Back Up",
+      "department_id": 2,
+      "department_name": "Office / Routine",
+      "is_recurring": true,
+      "frequency": "monthly",
+      "hsn_sac": "998594",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Data Back Up"
+        }
+      ]
+    },
+    {
+      "task_id": 99,
+      "name": "Office Equipment Repair / Maintainance",
+      "department_id": 2,
+      "department_name": "Office / Routine",
+      "is_recurring": true,
+      "frequency": "quarterly",
+      "hsn_sac": "998594",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Office Equipment Repair"
+        }
+      ]
+    },
+    {
+      "task_id": 100,
+      "name": "Fee Note Preparation Work",
+      "department_id": 2,
+      "department_name": "Office / Routine",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998594",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Bill Preration Work"
+        }
+      ]
+    },
+    {
+      "task_id": 101,
+      "name": "Fees Outstanding Reminder",
+      "department_id": 2,
+      "department_name": "Office / Routine",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998594",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Bill Outstadning Reminder"
+        }
+      ]
+    },
+    {
+      "task_id": 102,
+      "name": "Call Back Client",
+      "department_id": 2,
+      "department_name": "Office / Routine",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998594",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Call Back Cilent"
+        }
+      ]
+    },
+    {
+      "task_id": 103,
+      "name": "Call Back Visitor",
+      "department_id": 2,
+      "department_name": "Office / Routine",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998594",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Call Back Visitor"
+        }
+      ]
+    },
+    {
+      "task_id": 104,
+      "name": "Routine Office Work",
+      "department_id": 2,
+      "department_name": "Office / Routine",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998594",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Routine Office Work"
+        }
+      ]
+    },
+    {
+      "task_id": 105,
+      "name": "Internal Bank Audit",
+      "department_id": 4,
+      "department_name": "Audit & Assurance",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998221",
+      "udin_required": true,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Internal Bank Audit"
+        }
+      ]
+    },
+    {
+      "task_id": 106,
+      "name": "Management Audit Report",
+      "department_id": 4,
+      "department_name": "Audit & Assurance",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998221",
+      "udin_required": true,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Follow Up - Collection of Documents, Books & Back Up"
+        },
+        {
+          "order": 2,
+          "step": "Vouching  And Routine Audit"
+        },
+        {
+          "order": 3,
+          "step": "Query Solution & Further Requirement Of Documents With It Requirement"
+        },
+        {
+          "order": 4,
+          "step": "Preparation Of Audit Report"
+        },
+        {
+          "order": 5,
+          "step": "Final Print of Report And Deliver For Signature"
+        }
+      ]
+    },
+    {
+      "task_id": 107,
+      "name": "Due Diligence Report",
+      "department_id": 4,
+      "department_name": "Audit & Assurance",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998221",
+      "udin_required": true,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Due Diligence Report"
+        }
+      ]
+    },
+    {
+      "task_id": 108,
+      "name": "Audit Of Co Operative Soceity",
+      "department_id": 4,
+      "department_name": "Audit & Assurance",
+      "is_recurring": true,
+      "frequency": "yearly",
+      "hsn_sac": "998221",
+      "udin_required": true,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Follow Up - Collection of Documents, Books & Back Up"
+        },
+        {
+          "order": 2,
+          "step": "Vouching  And Routine Audit"
+        },
+        {
+          "order": 3,
+          "step": "Query Solution & Further Requirement Of Documents With It Requirement"
+        },
+        {
+          "order": 4,
+          "step": "Preparation Of Audit Report"
+        },
+        {
+          "order": 5,
+          "step": "Final Print of Report And Deliver For Signature"
+        }
+      ]
+    },
+    {
+      "task_id": 109,
+      "name": "Other Specific Audit Assignment",
+      "department_id": 4,
+      "department_name": "Audit & Assurance",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998221",
+      "udin_required": true,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Follow Up - Collection of Documents, Books & Back Up"
+        },
+        {
+          "order": 2,
+          "step": "Vouching  And Routine Audit"
+        },
+        {
+          "order": 3,
+          "step": "Query Solution & Further Requirement Of Documents With It Requirement"
+        },
+        {
+          "order": 4,
+          "step": "Preparation Of Audit Report"
+        },
+        {
+          "order": 5,
+          "step": "Final Print of Report And Deliver For Signature"
+        }
+      ]
+    },
+    {
+      "task_id": 110,
+      "name": "Application for IEC",
+      "department_id": 3,
+      "department_name": "Registrations & Deeds",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998216",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Create Profile on IEC Portal and Make Application For IEC"
+        }
+      ]
+    },
+    {
+      "task_id": 111,
+      "name": "Application for Professional Apportunity",
+      "department_id": 3,
+      "department_name": "Registrations & Deeds",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "9983",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Application For Professional Apportunity"
+        }
+      ]
+    },
+    {
+      "task_id": 112,
+      "name": "Application for Misc Registration",
+      "department_id": 3,
+      "department_name": "Registrations & Deeds",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "99979",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collect Data for Misc Application"
+        },
+        {
+          "order": 2,
+          "step": "Make Relevant Misc Application"
+        }
+      ]
+    },
+    {
+      "task_id": 113,
+      "name": "Preparation Of Trust Deed And Registration With Charity Commissioner",
+      "department_id": 3,
+      "department_name": "Registrations & Deeds",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "997836",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Preparation Of Trust Deed And Registration With Charity Commissioner"
+        }
+      ]
+    },
+    {
+      "task_id": 114,
+      "name": "Preparation Of Trust Disolution Deed",
+      "department_id": 3,
+      "department_name": "Registrations & Deeds",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998216",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Preparation Of Trust Disolution Deed"
+        }
+      ]
+    },
+    {
+      "task_id": 115,
+      "name": "Preparation Of Amenity Charges Agreement",
+      "department_id": 3,
+      "department_name": "Registrations & Deeds",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998219",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Preparation Of Amenity Charges Agreement"
+        }
+      ]
+    },
+    {
+      "task_id": 116,
+      "name": "Creation Of HUF",
+      "department_id": 3,
+      "department_name": "Registrations & Deeds",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998219",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Creation Of HUF"
+        }
+      ]
+    },
+    {
+      "task_id": 117,
+      "name": "Partion / Disolution Of HUF",
+      "department_id": 3,
+      "department_name": "Registrations & Deeds",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998219",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Partion / Disolution Of HUF"
+        }
+      ]
+    },
+    {
+      "task_id": 118,
+      "name": "Preparation Of Gift Deed",
+      "department_id": 3,
+      "department_name": "Registrations & Deeds",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998219",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Preparation Of Gift Deed"
+        }
+      ]
+    },
+    {
+      "task_id": 119,
+      "name": "Preparation Of Morandum Of Understanding",
+      "department_id": 3,
+      "department_name": "Registrations & Deeds",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Preparation Of Morandum Of Understanding"
+        }
+      ]
+    },
+    {
+      "task_id": 120,
+      "name": "Application for Trust Registration U/S 10A i.e. 80G Certificate",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Documents for 80G Application"
+        },
+        {
+          "order": 2,
+          "step": "Preparation Of Form 10A"
+        },
+        {
+          "order": 3,
+          "step": "Submission Of Three Years Audit Report To Charity Commission"
+        },
+        {
+          "order": 4,
+          "step": "Submission Of Form 10A"
+        },
+        {
+          "order": 5,
+          "step": "Receiving Copy Of 80G Certificate from the Clients"
+        }
+      ]
+    },
+    {
+      "task_id": 121,
+      "name": "Application for Lower Rate Of Tax Deduction",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Application For Lower Rate Of Tax Deduction on Traces Portal"
+        }
+      ]
+    },
+    {
+      "task_id": 122,
+      "name": "Change In Income Tax Jurisdiction Of The Assessee-Transfer Of File",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Change In Income Tax Jurisdiction Of The Assessee-Transfer Of File"
+        }
+      ]
+    },
+    {
+      "task_id": 123,
+      "name": "Intimaiting Dept Of Discountunace Of Business",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Intimaiting Dept Of Discountunace Of Business"
+        }
+      ]
+    },
+    {
+      "task_id": 124,
+      "name": "Application for Approvals From Prescribed Authority And Follow Up With Income Tax Department",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Application For Approvals From Prescribed Authority And Follow Up With Income Tax Department"
+        }
+      ]
+    },
+    {
+      "task_id": 125,
+      "name": "Wealth Tax Return Filling",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": true,
+      "frequency": "yearly",
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": false,
+      "is_legacy_tax": true,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Wealth Tax Return Preparation and Filling"
+        }
+      ]
+    },
+    {
+      "task_id": 126,
+      "name": "Revised Wealth Tax Return Filling",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": false,
+      "is_legacy_tax": true,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Revised Wealth Tax Return Preparation & Filling"
+        }
+      ]
+    },
+    {
+      "task_id": 127,
+      "name": "Notice U/S 133(6)",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Prepare Reply alognwith Details and Upload on Income Tax Portal"
+        }
+      ]
+    },
+    {
+      "task_id": 128,
+      "name": "Notice U/S 148",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Notice U/S 148 - Prepare Revised Return and Upload on Income Tax Portal"
+        }
+      ]
+    },
+    {
+      "task_id": 129,
+      "name": "Notice U/S 271 And Other Penalties",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Notice U/S 271 And Other Penalties - Prepare Reply alognwith Details and Upload on Income Tax Portal"
+        }
+      ]
+    },
+    {
+      "task_id": 130,
+      "name": "Attending Income Tax Office",
+      "department_id": 9,
+      "department_name": "Direct Tax (Income Tax / TDS)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998232",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Attending Income Tax Office"
+        }
+      ]
+    },
+    {
+      "task_id": 131,
+      "name": "Application for GST Registration",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Documents & Details - Follow Up"
+        },
+        {
+          "order": 2,
+          "step": "Create Temporary Profile on Portal for Registration And Fill Application"
+        },
+        {
+          "order": 3,
+          "step": "Attach Relavant Documents and Submission Of Application"
+        },
+        {
+          "order": 4,
+          "step": "Delivery Of Certificate And Fees Bills"
+        }
+      ]
+    },
+    {
+      "task_id": 132,
+      "name": "GSTR 1 Monthly Return",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": true,
+      "frequency": "monthly",
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Details, Documents And Papers - Follow Up"
+        },
+        {
+          "order": 2,
+          "step": "Preparation Of Sales Register and Upload on Portal"
+        },
+        {
+          "order": 3,
+          "step": "Filling of GSTR 1 by Obtaining OTP or via DSC"
+        },
+        {
+          "order": 4,
+          "step": "Delivery Of Fees Bill"
+        }
+      ]
+    },
+    {
+      "task_id": 133,
+      "name": "GSTR 1 Quarterly Return",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": true,
+      "frequency": "quarterly",
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Details, Documents And Papers - Follow Up"
+        },
+        {
+          "order": 2,
+          "step": "Preparation Of Sales Register and Upload on Portal"
+        },
+        {
+          "order": 3,
+          "step": "Filling of GSTR 1 by Obtaining OTP or via DSC"
+        },
+        {
+          "order": 4,
+          "step": "Delivery Of Fees Bill"
+        }
+      ]
+    },
+    {
+      "task_id": 134,
+      "name": "GSTR 9 Annual Return",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": true,
+      "frequency": "yearly",
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Details, Documents And Papers"
+        },
+        {
+          "order": 2,
+          "step": "Preparation Of Reconciliations and Annexures"
+        },
+        {
+          "order": 3,
+          "step": "Filling Form GSTR 9 online Portal or Upload on Portal"
+        },
+        {
+          "order": 4,
+          "step": "Filling of GSTR 9 by Obtaining OTP or via DSC"
+        },
+        {
+          "order": 5,
+          "step": "Pay Additional GST and File DRC 03, if required"
+        },
+        {
+          "order": 6,
+          "step": "Delivery Of Fees Bill And Other Deliverables"
+        }
+      ]
+    },
+    {
+      "task_id": 135,
+      "name": "GSTR 3B Monthly Return",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": true,
+      "frequency": "monthly",
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Reconciliation of GSTR 2B With Purchase Register"
+        },
+        {
+          "order": 2,
+          "step": "GST Payment Calculation and online Challan Preparation"
+        },
+        {
+          "order": 3,
+          "step": "Filling of GSTR 3B by Obtaining OTP or via DSC"
+        },
+        {
+          "order": 4,
+          "step": "Delivery Of Fees Bill And Other Deliverables"
+        }
+      ]
+    },
+    {
+      "task_id": 136,
+      "name": "GSTR 3B Quarterly Return",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": true,
+      "frequency": "quarterly",
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Reconciliation of GSTR 2B With Purchase Register"
+        },
+        {
+          "order": 2,
+          "step": "GST Payment Calculation and online Challan Preparation"
+        },
+        {
+          "order": 3,
+          "step": "Filling of GSTR 3B by Obtaining OTP or via DSC"
+        },
+        {
+          "order": 4,
+          "step": "Delivery Of Fees Bill And Other Deliverables"
+        }
+      ]
+    },
+    {
+      "task_id": 137,
+      "name": "GSTR 9C Annual Return",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": true,
+      "frequency": "yearly",
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Download Extract of GSTR 9 and Prepare GSTR 9C Offline in Excel Utility"
+        },
+        {
+          "order": 2,
+          "step": "Scan Of Reports for Attachments"
+        },
+        {
+          "order": 3,
+          "step": "Upload GSTR 9C alongwith Attachements on Portal"
+        },
+        {
+          "order": 4,
+          "step": "Filling of GSTR 3B by Obtaining OTP or via DSC"
+        },
+        {
+          "order": 5,
+          "step": "Delivery Of Fees Bill And Other Deliverables"
+        }
+      ]
+    },
+    {
+      "task_id": 138,
+      "name": "GST Composition Payment CMP 08 Quarterly Return",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": true,
+      "frequency": "quarterly",
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Details, Documents And Papers - Follow Up"
+        },
+        {
+          "order": 2,
+          "step": "Preparation Of Sales Register and Calculate GST Payable and Upload on Portal"
+        },
+        {
+          "order": 3,
+          "step": "GST Payment Calculation and online Challan Preparation"
+        },
+        {
+          "order": 4,
+          "step": "Filling of CMP 08 by Obtaining OTP or via DSC"
+        },
+        {
+          "order": 5,
+          "step": "Delivery Of Fees Bill And Other Deliverables"
+        }
+      ]
+    },
+    {
+      "task_id": 139,
+      "name": "GSTR 4 Annual Return",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": true,
+      "frequency": "yearly",
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Details, Documents And Papers"
+        },
+        {
+          "order": 2,
+          "step": "Preparation Of Reconciliations and Annexures"
+        },
+        {
+          "order": 3,
+          "step": "Filling Form GSTR 4 online Portal or Upload on Portal"
+        },
+        {
+          "order": 4,
+          "step": "Pay Additional GST and File DRC 03, wherever, if required"
+        },
+        {
+          "order": 5,
+          "step": "Filling of GSTR 4 by Obtaining OTP or via DSC"
+        },
+        {
+          "order": 6,
+          "step": "Delivery Of Fees Bill And Other Deliverables"
+        }
+      ]
+    },
+    {
+      "task_id": 140,
+      "name": "GSTR 7 Monthly Return",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": true,
+      "frequency": "monthly",
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Details, Documents And Papers - Follow Up"
+        },
+        {
+          "order": 2,
+          "step": "Preparation Of Sales Register and Upload on Portal"
+        },
+        {
+          "order": 3,
+          "step": "Filling of GSTR 7 by Obtaining OTP or via DSC"
+        },
+        {
+          "order": 4,
+          "step": "Delivery Of Fees Bill And Other Deliverables"
+        }
+      ]
+    },
+    {
+      "task_id": 141,
+      "name": "GST TDS Claim Monthly",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": true,
+      "frequency": "monthly",
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Reconciliation between TDS Details online With Sales Register"
+        },
+        {
+          "order": 2,
+          "step": "Accept the Reconciled Transaction on GSTN Portal"
+        }
+      ]
+    },
+    {
+      "task_id": 142,
+      "name": "Application for GST Cancellation",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Application for GST Cancellation on GSTN Portal"
+        }
+      ]
+    },
+    {
+      "task_id": 143,
+      "name": "Application for Opting Composition under GST",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Application for Opting Composition under GST on GSTN Portal"
+        }
+      ]
+    },
+    {
+      "task_id": 144,
+      "name": "Application for Opting out of Composition under GST",
+      "department_id": 8,
+      "department_name": "Indirect Tax (GST / Legacy VAT)",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998231",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Application for Opting out of Composition under GST"
+        }
+      ]
+    },
+    {
+      "task_id": 145,
+      "name": "Application for Udyam Aadhaar",
+      "department_id": 3,
+      "department_name": "Registrations & Deeds",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998216",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Document - Follow Up"
+        },
+        {
+          "order": 2,
+          "step": "Applying For  Udyam Aadhaar"
+        },
+        {
+          "order": 3,
+          "step": "Acknowledgement Of  Udyam Aadhaar"
+        }
+      ]
+    },
+    {
+      "task_id": 146,
+      "name": "Application for Gumasta Licence / Labour Licence",
+      "department_id": 3,
+      "department_name": "Registrations & Deeds",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998216",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Document - Follow Up"
+        },
+        {
+          "order": 2,
+          "step": "Applying For Gumasta Licence / Labour Licence"
+        },
+        {
+          "order": 3,
+          "step": "Acknowledgement Of Gumasta Licence / Labour Licence"
+        }
+      ]
+    },
+    {
+      "task_id": 147,
+      "name": "Application for Professional Tax Enrolment Certificate",
+      "department_id": 3,
+      "department_name": "Registrations & Deeds",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998216",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Document - Follow Up"
+        },
+        {
+          "order": 2,
+          "step": "Applying For Professional Tax Enrolment Certificate (PTEC)"
+        },
+        {
+          "order": 3,
+          "step": "Acknowledgement Of Professional Tax Enrolment Certificate (PTEC)"
+        }
+      ]
+    },
+    {
+      "task_id": 148,
+      "name": "Application for Professional Tax Registration Certificate",
+      "department_id": 3,
+      "department_name": "Registrations & Deeds",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998216",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Document - Follow Up"
+        },
+        {
+          "order": 2,
+          "step": "Applying For Professional Tax Registration Certificate (PTRC)"
+        },
+        {
+          "order": 3,
+          "step": "Acknowledgement Of Professional Tax Registration Certificate (PTRC)"
+        }
+      ]
+    },
+    {
+      "task_id": 149,
+      "name": "Application for RERA Registration",
+      "department_id": 3,
+      "department_name": "Registrations & Deeds",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998216",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Document - Follow Up"
+        },
+        {
+          "order": 2,
+          "step": "Applying For RERA Registration"
+        },
+        {
+          "order": 3,
+          "step": "Acknowledgement Of RERA Registration"
+        }
+      ]
+    },
+    {
+      "task_id": 150,
+      "name": "Application for FSSAI Registration (Food)",
+      "department_id": 3,
+      "department_name": "Registrations & Deeds",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998216",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Document - Follow Up"
+        },
+        {
+          "order": 2,
+          "step": "Applying For FSSAI Registration (Food Licenses)"
+        },
+        {
+          "order": 3,
+          "step": "Acknowledgement Of FSSAI Registration (Food Licenses)"
+        }
+      ]
+    },
+    {
+      "task_id": 151,
+      "name": "Application for Startup India",
+      "department_id": 3,
+      "department_name": "Registrations & Deeds",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998216",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Document - Follow Up"
+        },
+        {
+          "order": 2,
+          "step": "Applying For Startup India"
+        },
+        {
+          "order": 3,
+          "step": "Acknowledgement Of Startup India"
+        }
+      ]
+    },
+    {
+      "task_id": 152,
+      "name": "Application for Digital Signature Certificate (DSC)",
+      "department_id": 3,
+      "department_name": "Registrations & Deeds",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998216",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Document - Follow Up"
+        },
+        {
+          "order": 2,
+          "step": "Applying For Digital Signature Certificate (DSC)"
+        },
+        {
+          "order": 3,
+          "step": "Acknowledgement Of Digital Signature Certificate (DSC)"
+        }
+      ]
+    },
+    {
+      "task_id": 153,
+      "name": "Application for Director Identification Number (DIN)",
+      "department_id": 6,
+      "department_name": "ROC / MCA",
+      "is_recurring": false,
+      "frequency": null,
+      "hsn_sac": "998219",
+      "udin_required": false,
+      "is_active": true,
+      "is_legacy_tax": false,
+      "sop_steps": [
+        {
+          "order": 1,
+          "step": "Collection Of Document - Follow Up"
+        },
+        {
+          "order": 2,
+          "step": "Applying For Director Identification Number (DIN)"
+        },
+        {
+          "order": 3,
+          "step": "Acknowledgement Of Director Identification Number (DIN)"
+        }
+      ]
+    }
+  ]
+}

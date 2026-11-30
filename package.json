@@ -5,5 +5,8 @@
   "scripts": {
     "dev": "node local-server.js",
     "tally:test": "node tally-bridge.js"
+  },
+  "dependencies": {
+    "nodemailer": "^6.10.0"
   }
 }

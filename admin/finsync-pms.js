@@ -1,0 +1,1781 @@
+// FinSync OS — Integrated Admin Suite for www.cakiran.co.in/admin/
+// Covers: Single-Task Compliance Board, 153 Tasks / 498 SOP Steps, 13 ODS Workflow Playbooks,
+// Multi-Entity Billing (KKS GST / SA / KS), 6-Digit Email OTP Settlement, Exit Staff Transfer & Vault/WA Bot.
+
+(function () {
+  const TASK_STATUSES = [
+    'On Board',
+    'Pending',
+    'In Process',
+    'Pending with Employee',
+    'Rechecking',
+    'Pending from Client',
+    'Pending from Department',
+    'Pending for Approval',
+    'Completed',
+  ];
+
+  const TIME_PRESETS = [15, 30, 45, 60];
+  const FORM_LINKS = {
+    basic: 'https://forms.office.com/r/W1c4p9zJ7r',
+    itr: 'https://forms.office.com/r/8B9kL2pN5s',
+  };
+
+  function esc(val) {
+    return String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatMins(mins) {
+    const m = Math.max(0, Number(mins || 0));
+    const h = Math.floor(m / 60);
+    const rem = m % 60;
+    return h > 0 ? `${h}h ${rem}m` : `${rem}m`;
+  }
+
+  function buildPayLink(invNumber, amount, clientName, desc) {
+    const cleanDesc = String(desc || 'CA Service')
+      .replace(/[()]/g, '')
+      .slice(0, 80);
+    const enc = (s) =>
+      encodeURIComponent(String(s || '')).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+    return `https://www.cakiran.co.in/pay?inv=${enc(invNumber)}&am=${enc(amount)}&client=${enc(clientName)}&desc=${enc(cleanDesc)}`;
+  }
+
+  const FinSyncPMS = {
+    state: null,
+    loading: false,
+    error: null,
+    rolePreview: 'admin',
+    board: {
+      viewMode: 'kanban',
+      search: '',
+      dept: 'all',
+      assignee: 'all',
+      onlyUdin: false,
+      includeBilled: false,
+    },
+    drawer: {
+      open: false,
+      taskId: null,
+      activeTab: 'sop',
+      editingSop: false,
+      draftSop: [],
+      odsSheetId: null,
+      clientType: 'regular',
+      checkedDocs: {},
+      customWaDraft: '',
+      waEdited: false,
+      calendarRes: null,
+      expandedSections: {},
+    },
+    billing: {
+      selectedClientId: null,
+      selectedTaskIds: {},
+      feesByTaskId: {},
+      entityId: 'kks_gst',
+      gstMode: 'cgst_sgst',
+      pushToTally: true,
+      proformaSourceId: null,
+    },
+    vault: {
+      clientName: 'Anand_K_More',
+      category: 'gst',
+      visibility: 'final',
+      fileName: 'GSTR3B_Compliance_Record.txt',
+      selectedClientId: '',
+      selectedSheetId: 'gst_1_and_3b',
+      clientType: 'regular',
+      waDraft: '',
+      waEdited: false,
+      statusMsg: '',
+      playbookModalSheetId: null,
+    },
+
+    async getToken() {
+      const client = await window.createSupabaseClient?.();
+      if (!client) return null;
+      const res = await client.auth.getSession();
+      return res.data.session?.access_token || null;
+    },
+
+    async api(action, method = 'GET', body = undefined) {
+      const token = await this.getToken();
+      if (!token) throw new Error('Main Admin login required');
+      const opts = {
+        method,
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      };
+      if (body !== undefined) {
+        opts.headers['Content-Type'] = 'application/json';
+        opts.body = JSON.stringify(body);
+      }
+      const res = await fetch(`/api/pms?action=${encodeURIComponent(action)}`, opts);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+      return data;
+    },
+
+    async ensureLoaded(force = false) {
+      if (this.loading) return;
+      if (this.state && !force) {
+        this.renderAll();
+        return;
+      }
+      this.loading = true;
+      this.error = null;
+      try {
+        const payload = await this.api('bootstrap', 'GET');
+        this.state = payload;
+        if (!payload.actor?.isAdmin) {
+          this.rolePreview = 'employee';
+        }
+        if (!this.vault.selectedClientId && payload.clients?.length) {
+          this.vault.selectedClientId = payload.clients[0].id;
+        }
+        this.updateBadges();
+        this.renderAll();
+      } catch (err) {
+        this.error = err.message;
+        this.renderAll();
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    updateBadges() {
+      if (!this.state) return;
+      const activeTasks = (this.state.clientTasks || []).filter((t) => t.billing_status !== 'billed').length;
+      const readyToBill = (this.state.clientTasks || []).filter(
+        (t) => t.status === 'Completed' && t.billing_status === 'unbilled'
+      ).length;
+      const b1 = document.getElementById('pmsTaskCounterBadge');
+      const b2 = document.getElementById('pmsReadyBillBadge');
+      if (b1) b1.textContent = `${activeTasks} Active`;
+      if (b2) b2.textContent = `${readyToBill} Ready`;
+    },
+
+    getOdsSheet(sheetId, task) {
+      const sheets = this.state?.odsWorkflows || [];
+      if (sheetId) {
+        const hit = sheets.find((s) => s.id === sheetId);
+        if (hit) return hit;
+      }
+      if (task?.ods_workflow_id) {
+        const linked = sheets.find((s) => s.id === task.ods_workflow_id);
+        if (linked) return linked;
+      }
+      return sheets[0] || null;
+    },
+
+    buildWaChecklistDraft({ clientName, taskName, sheet, clientType, customItems, dueDate, periodLabel }) {
+      const items =
+        customItems && customItems.length > 0
+          ? customItems
+          : sheet?.client_documents_required || ['Signed KYC & Basic Business Details'];
+      const checklistBlock = items.length
+        ? `\n\n*Documents / Details Required:*\n${items.map((it, i) => `${i + 1}. ${it}`).join('\n')}`
+        : '';
+      const uploadUrl = `https://www.cakiran.co.in/portal/upload.html?client=${encodeURIComponent(clientName || 'Client')}`;
+      const periodPart = periodLabel ? ` (${periodLabel})` : '';
+      const duePart = dueDate ? `\nTarget / Due Date: *${dueDate}*` : '';
+      const isItrOrNew =
+        clientType === 'new' ||
+        ['itr_non_audit', 'itr_audit', 'total_task_list_nc', 'form_links'].includes(sheet?.id);
+      const forms = [];
+      if (clientType === 'new' || ['total_task_list_nc', 'form_links'].includes(sheet?.id)) {
+        forms.push(`Basic KYC Form: ${FORM_LINKS.basic}`);
+      }
+      if (isItrOrNew) {
+        forms.push(`ITR Checklist Form: ${FORM_LINKS.itr}`);
+      }
+      const formsBlock = forms.length ? `\n\n${forms.join('\n')}` : '';
+
+      return (
+        `Namaste ${clientName || 'Valued Client'} Ji,\n\n` +
+        `Greetings from *Kiran K. Shinde & Co.*\n` +
+        `This is a polite data reminder for *${taskName || sheet?.title || 'Compliance Filing'}${periodPart}* (${sheet?.sheet_name || 'Checklist'}).` +
+        `${duePart}${checklistBlock}` +
+        `\n\nPlease share these pending documents via our secure Client Upload Desk:\n${uploadUrl}` +
+        `${formsBlock}\n\n` +
+        `Kindly reply with a confirmation date so we can keep your filing on schedule.\n` +
+        `Thank you,\n*CA Kiran K. Shinde & Co.*`
+      );
+    },
+
+    renderAll() {
+      this.renderBoard();
+      this.renderBilling();
+      this.renderTeam();
+      this.renderVault();
+      if (this.drawer.open) this.renderDrawerOverlay();
+    },
+
+    // ================= 1. TASK BOARD =================
+    renderBoard() {
+      const root = document.getElementById('pmsBoardRoot');
+      if (!root) return;
+      if (this.error) {
+        root.innerHTML = `<div class="admin-card" style="color:#b91c1c;">FinSync PMS Error: ${esc(this.error)}</div>`;
+        return;
+      }
+      if (!this.state) return;
+
+      const allTasks = this.state.clientTasks || [];
+      const billedHiddenCount = allTasks.filter((t) => t.billing_status === 'billed').length;
+      const depts = [...new Set((this.state.tasksMaster || []).map((m) => m.department_name).filter(Boolean))].sort();
+      const employees = this.state.employees || [];
+      const q = this.board.search.trim().toLowerCase();
+
+      const filtered = allTasks.filter((t) => {
+        if (!this.board.includeBilled && t.billing_status === 'billed') return false;
+        if (this.board.dept !== 'all' && t.department_name !== this.board.dept) return false;
+        if (this.board.assignee !== 'all' && t.assignee_id !== this.board.assignee) return false;
+        if (this.board.onlyUdin && !t.udin_required) return false;
+        if (q) {
+          const hay = `${t.client_name} ${t.task_name} ${t.department_name} ${t.latest_remark || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      const isAdminActor = this.state.actor?.isAdmin !== false;
+
+      let html = `
+        <div class="pms-toolbar">
+          <div>
+            <h2 style="margin:0; font-size:1.18rem; color:#0f172a;">FinSync Compliance Board (1 Main Task Rule)</h2>
+            <p style="margin:3px 0 0; font-size:0.78rem; color:#64748b;">
+              ${(this.state.tasksMaster || []).length} Master Tasks (${(this.state.tasksMaster || []).reduce((a, m) => a + (m.sop_steps?.length || 0), 0)} SOP Steps) • ${billedHiddenCount} billed task(s) auto-hidden
+            </p>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+            ${
+              isAdminActor
+                ? `<button type="button" class="btn-admin btn-admin-outline" onclick="FinSyncPMS.toggleRolePreview()">
+                    <i class="fa-solid fa-shield-halved" style="color:#2563eb;"></i> View: ${this.rolePreview === 'admin' ? 'Admin (CA)' : 'Staff (Read-Only SOP)'}
+                  </button>`
+                : ''
+            }
+            <button type="button" class="btn-admin btn-admin-outline" onclick="FinSyncPMS.runRecurring()">
+              <i class="fa-solid fa-rotate"></i> Run Recurring Engine
+            </button>
+            <button type="button" class="btn-admin btn-admin-primary" onclick="FinSyncPMS.openCreateModal()">
+              <i class="fa-solid fa-plus"></i> New Engagement
+            </button>
+          </div>
+        </div>
+
+        <div class="pms-filters-bar">
+          <input type="text" class="form-input-admin" style="max-width:240px;" placeholder="Search client, service, remark..."
+            value="${esc(this.board.search)}" oninput="FinSyncPMS.setFilter('search', this.value)">
+          <select class="form-input-admin" style="max-width:200px;" onchange="FinSyncPMS.setFilter('dept', this.value)">
+            <option value="all">All Departments (${depts.length})</option>
+            ${depts.map((d) => `<option value="${esc(d)}" ${this.board.dept === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}
+          </select>
+          <select class="form-input-admin" style="max-width:190px;" onchange="FinSyncPMS.setFilter('assignee', this.value)">
+            <option value="all">All Assignees</option>
+            ${employees.map((e) => `<option value="${esc(e.id)}" ${this.board.assignee === e.id ? 'selected' : ''}>${esc(e.name)}${e.is_active ? '' : ' (Exited)'}</option>`).join('')}
+          </select>
+          <label style="font-size:0.78rem; font-weight:600; display:flex; align-items:center; gap:5px; cursor:pointer;">
+            <input type="checkbox" ${this.board.onlyUdin ? 'checked' : ''} onchange="FinSyncPMS.setFilter('onlyUdin', this.checked)"> UDIN Only
+          </label>
+          <label style="font-size:0.78rem; font-weight:600; display:flex; align-items:center; gap:5px; cursor:pointer;">
+            <input type="checkbox" ${this.board.includeBilled ? 'checked' : ''} onchange="FinSyncPMS.setFilter('includeBilled', this.checked)"> Include Billed History
+          </label>
+          <div style="margin-left:auto; display:flex; gap:6px;">
+            <button type="button" class="pms-tab-pill ${this.board.viewMode === 'kanban' ? 'active' : ''}" onclick="FinSyncPMS.setFilter('viewMode', 'kanban')">Kanban (9)</button>
+            <button type="button" class="pms-tab-pill ${this.board.viewMode === 'table' ? 'active' : ''}" onclick="FinSyncPMS.setFilter('viewMode', 'table')">Table</button>
+          </div>
+        </div>
+      `;
+
+      if (this.board.viewMode === 'kanban') {
+        html += `<div class="pms-kanban-scroll">`;
+        for (const status of TASK_STATUSES) {
+          const colTasks = filtered.filter((t) => t.status === status);
+          html += `
+            <div class="pms-kanban-col">
+              <div class="pms-kanban-col-head">
+                <span>${esc(status)}</span>
+                <span class="pms-badge">${colTasks.length}</span>
+              </div>
+              <div class="pms-kanban-col-body">
+                ${
+                  colTasks.length === 0
+                    ? `<p style="font-size:0.75rem; color:#94a3b8; text-align:center; padding:18px 6px;">No engagements</p>`
+                    : colTasks
+                        .map(
+                          (t) => `
+                      <div class="pms-task-card">
+                        <div style="display:flex; justify-content:space-between; gap:6px; align-items:flex-start;">
+                          <strong style="font-size:0.84rem; color:#0f172a;">${esc(t.client_name)}</strong>
+                          <span class="pms-badge pms-badge-dept">#${t.task_master_id}</span>
+                        </div>
+                        <div style="font-size:0.8rem; font-weight:600; color:#1e293b;">${esc(t.task_name)}</div>
+                        <div style="display:flex; flex-wrap:wrap; gap:4px;">
+                          <span class="pms-badge">${esc(t.department_name)}</span>
+                          ${t.udin_required ? `<span class="pms-badge pms-badge-udin">UDIN</span>` : ''}
+                          ${t.frequency ? `<span class="pms-badge pms-badge-rec">${esc(t.frequency)}</span>` : ''}
+                          ${t.billing_status === 'billed' ? `<span class="pms-badge pms-badge-paid">Billed</span>` : ''}
+                        </div>
+                        <div style="font-size:0.73rem; color:#475569;">
+                          <div><i class="fa-solid fa-user"></i> ${esc(t.assignee_name)} • <strong>${formatMins(t.time_spent_minutes)}</strong></div>
+                          <div><i class="fa-regular fa-calendar"></i> Due: ${esc(t.due_date || 'Not set')} ${t.period_label ? `(${esc(t.period_label)})` : ''}</div>
+                        </div>
+                        ${
+                          t.latest_remark
+                            ? `<div style="font-size:0.72rem; color:#64748b; background:#f8fafc; padding:5px 7px; border-radius:6px; border:1px solid #f1f5f9;">${esc(t.latest_remark)}</div>`
+                            : ''
+                        }
+                        <div style="display:flex; gap:6px; margin-top:4px;">
+                          <button type="button" class="btn-admin btn-admin-outline" style="flex:1; padding:5px 8px; font-size:0.73rem;" onclick="FinSyncPMS.openHelpDrawer('${esc(t.id)}')">
+                            <i class="fa-solid fa-book-open"></i> Help / SOP (${(t.sop_steps || []).length})
+                          </button>
+                          <button type="button" class="btn-admin btn-admin-primary" style="flex:1; padding:5px 8px; font-size:0.73rem;" onclick="FinSyncPMS.openProgressModal('${esc(t.id)}')">
+                            <i class="fa-solid fa-pen-to-square"></i> Update
+                          </button>
+                        </div>
+                      </div>
+                    `
+                        )
+                        .join('')
+                }
+              </div>
+            </div>
+          `;
+        }
+        html += `</div>`;
+      } else {
+        html += `
+          <div class="pms-table-wrap">
+            <table class="pms-table">
+              <thead>
+                <tr>
+                  <th>Client</th>
+                  <th>Compliance Service</th>
+                  <th>Department</th>
+                  <th>Status</th>
+                  <th>Assignee</th>
+                  <th>Time Logged</th>
+                  <th>Due / Period</th>
+                  <th>Help / SOP</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${
+                  filtered.length === 0
+                    ? `<tr><td colspan="9" style="text-align:center; color:#64748b; padding:24px;">No matching compliance tasks.</td></tr>`
+                    : filtered
+                        .map(
+                          (t) => `
+                      <tr>
+                        <td><strong>${esc(t.client_name)}</strong></td>
+                        <td>
+                          <strong>${esc(t.task_name)}</strong>
+                          <div style="font-size:0.72rem; color:#64748b;">#${t.task_master_id} ${t.udin_required ? '• UDIN' : ''}</div>
+                        </td>
+                        <td>${esc(t.department_name)}</td>
+                        <td><span class="pms-badge">${esc(t.status)}</span></td>
+                        <td>${esc(t.assignee_name)}</td>
+                        <td><strong>${formatMins(t.time_spent_minutes)}</strong></td>
+                        <td>${esc(t.due_date || '-')}<div style="font-size:0.7rem; color:#64748b;">${esc(t.period_label || '')}</div></td>
+                        <td>
+                          <button type="button" class="btn-admin btn-admin-outline" style="padding:4px 8px; font-size:0.73rem;" onclick="FinSyncPMS.openHelpDrawer('${esc(t.id)}')">
+                            View SOP (${(t.sop_steps || []).length})
+                          </button>
+                        </td>
+                        <td>
+                          <button type="button" class="btn-admin btn-admin-primary" style="padding:4px 9px; font-size:0.73rem;" onclick="FinSyncPMS.openProgressModal('${esc(t.id)}')">
+                            Update
+                          </button>
+                        </td>
+                      </tr>
+                    `
+                        )
+                        .join('')
+                }
+              </tbody>
+            </table>
+          </div>
+        `;
+      }
+
+      root.innerHTML = html;
+    },
+
+    setFilter(key, val) {
+      this.board[key] = val;
+      this.renderBoard();
+    },
+
+    toggleRolePreview() {
+      this.rolePreview = this.rolePreview === 'admin' ? 'employee' : 'admin';
+      this.renderAll();
+    },
+
+    // ================= 2. HELP / PROCESS SOP DRAWER + 13 ODS PLAYBOOKS =================
+    openHelpDrawer(taskId) {
+      const task = (this.state?.clientTasks || []).find((t) => t.id === taskId);
+      if (!task) return;
+      const sheet = this.getOdsSheet(null, task);
+      this.drawer = {
+        open: true,
+        taskId,
+        activeTab: 'sop',
+        editingSop: false,
+        draftSop: (task.sop_steps || []).map((s, idx) => ({ order: idx + 1, step: s.step })),
+        odsSheetId: sheet?.id || null,
+        clientType: 'regular',
+        checkedDocs: {},
+        customWaDraft: '',
+        waEdited: false,
+        calendarRes: null,
+        expandedSections: { 0: true, 1: true },
+      };
+      this.renderDrawerOverlay();
+    },
+
+    closeOverlay() {
+      this.drawer.open = false;
+      this.vault.playbookModalSheetId = null;
+      const root = document.getElementById('pmsOverlayRoot');
+      if (root) root.innerHTML = '';
+    },
+
+    renderDrawerOverlay() {
+      const overlay = document.getElementById('pmsOverlayRoot');
+      if (!overlay || !this.drawer.open) return;
+      const task = (this.state?.clientTasks || []).find((t) => t.id === this.drawer.taskId);
+      if (!task) return;
+
+      const sheets = this.state?.odsWorkflows || [];
+      const activeSheet = this.getOdsSheet(this.drawer.odsSheetId, task);
+      const employees = (this.state?.employees || []).filter((e) => e.is_active);
+      const logs = (this.state?.logsByTaskId || {})[task.id] || [];
+      const isAdminRole = this.rolePreview === 'admin';
+
+      const docItems = activeSheet?.client_documents_required || [];
+      const pendingItems = docItems.filter((_, idx) => !this.drawer.checkedDocs[idx]);
+      const waMessage = this.drawer.waEdited
+        ? this.drawer.customWaDraft
+        : this.buildWaChecklistDraft({
+            clientName: task.client_name,
+            taskName: task.task_name,
+            sheet: activeSheet,
+            clientType: this.drawer.clientType,
+            customItems: pendingItems.length ? pendingItems : docItems,
+            dueDate: task.due_date,
+            periodLabel: task.period_label,
+          });
+
+      let tabBody = '';
+      if (this.drawer.activeTab === 'sop') {
+        tabBody = `
+          <div class="pms-box pms-box-muted" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px;">
+            <div>
+              <label class="form-label-admin">Persistent Assignee ${task.recurrence_template_id ? '(Syncs Recurring Template)' : ''}</label>
+              <select class="form-input-admin" onchange="FinSyncPMS.handleReassign('${esc(task.id)}', this.value)">
+                <option value="">Unassigned</option>
+                ${employees.map((e) => `<option value="${esc(e.id)}" ${task.assignee_id === e.id ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="form-label-admin">Follow-Up / Due Date (Google Calendar)</label>
+              <div style="display:flex; gap:6px;">
+                <input type="date" id="pmsDrawerFollowUpDate" class="form-input-admin" value="${esc(task.due_date || '')}">
+                <button type="button" class="btn-admin btn-admin-primary" onclick="FinSyncPMS.handleFollowUpSave('${esc(task.id)}')">Sync</button>
+              </div>
+              ${
+                this.drawer.calendarRes
+                  ? `<div style="margin-top:6px; font-size:0.74rem; display:flex; gap:10px;">
+                      <a href="${esc(this.drawer.calendarRes.deepLinkUrl)}" target="_blank" style="color:#2563eb; font-weight:700;">Open Google Calendar &rarr;</a>
+                      <button type="button" onclick="FinSyncPMS.downloadIcs()" style="background:none; border:none; color:#059669; font-weight:700; cursor:pointer;">Download .ics</button>
+                    </div>`
+                  : ''
+              }
+            </div>
+          </div>
+
+          <div class="pms-box">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px;">
+              <div>
+                <h4 style="margin:0; font-size:0.95rem; color:#0f172a;">Standard Process SOP (${(task.sop_steps || []).length} Steps)</h4>
+                <small style="color:#64748b;">Task #${task.task_master_id} • ${esc(task.department_name)}</small>
+              </div>
+              ${
+                isAdminRole
+                  ? this.drawer.editingSop
+                    ? `<div style="display:flex; gap:6px;">
+                        <button type="button" class="btn-admin btn-admin-outline" onclick="FinSyncPMS.toggleEditSop(false)">Cancel</button>
+                        <button type="button" class="btn-admin btn-admin-primary" onclick="FinSyncPMS.saveSopSteps(${task.task_master_id})">Save SOP</button>
+                      </div>`
+                    : `<button type="button" class="btn-admin btn-admin-outline" onclick="FinSyncPMS.toggleEditSop(true)"><i class="fa-solid fa-pen"></i> Edit SOP (Admin)</button>`
+                  : `<span class="pms-badge" style="background:#fef2f2; color:#b91c1c;"><i class="fa-solid fa-lock"></i> Staff Read-Only Lock</span>`
+              }
+            </div>
+            ${
+              !this.drawer.editingSop
+                ? `<ol style="padding-left:18px; margin:0; display:flex; flex-direction:column; gap:6px; font-size:0.82rem; color:#1e293b;">
+                    ${
+                      (task.sop_steps || []).length === 0
+                        ? `<li style="list-style:none; color:#94a3b8;">No SOP steps recorded for this task.</li>`
+                        : (task.sop_steps || []).map((s) => `<li>${esc(s.step)}</li>`).join('')
+                    }
+                  </ol>`
+                : `<div style="display:flex; flex-direction:column; gap:8px;">
+                    ${this.drawer.draftSop
+                      .map(
+                        (s, idx) => `
+                        <div style="display:flex; gap:6px; align-items:center;">
+                          <span style="width:22px; font-size:0.75rem; font-weight:700;">${idx + 1}.</span>
+                          <input type="text" class="form-input-admin" value="${esc(s.step)}" oninput="FinSyncPMS.updateDraftSop(${idx}, this.value)">
+                          <button type="button" class="btn-admin btn-admin-outline" style="padding:4px 8px;" onclick="FinSyncPMS.moveDraftSop(${idx}, -1)">↑</button>
+                          <button type="button" class="btn-admin btn-admin-outline" style="padding:4px 8px;" onclick="FinSyncPMS.moveDraftSop(${idx}, 1)">↓</button>
+                          <button type="button" class="btn-admin btn-admin-outline" style="padding:4px 8px; color:#dc2626;" onclick="FinSyncPMS.removeDraftSop(${idx})">✕</button>
+                        </div>
+                      `
+                      )
+                      .join('')}
+                    <button type="button" class="btn-admin btn-admin-outline" style="align-self:flex-start;" onclick="FinSyncPMS.addDraftSop()">+ Add SOP Step</button>
+                  </div>`
+            }
+          </div>
+
+          <div class="pms-box" style="border-color:#a7f3d0; background:#ecfdf540;">
+            <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+              <div>
+                <h4 style="margin:0; font-size:0.95rem; color:#0f172a;">ODS Client Document Checklist &amp; WhatsApp Draft</h4>
+                <small style="color:#065f46;">Linked Playbook: ${esc(activeSheet?.sheet_name || 'Standard Checklist')}</small>
+              </div>
+              <div style="display:flex; gap:6px;">
+                <button type="button" class="pms-tab-pill ${this.drawer.clientType === 'regular' ? 'active' : ''}" onclick="FinSyncPMS.setDrawerClientType('regular')">Regular Client</button>
+                <button type="button" class="pms-tab-pill ${this.drawer.clientType === 'new' ? 'active' : ''}" onclick="FinSyncPMS.setDrawerClientType('new')">New Client (+KYC Form)</button>
+              </div>
+            </div>
+
+            <div style="margin-bottom:10px;">
+              <label class="form-label-admin">Tick Received Documents (Unchecked items stay in WA Request)</label>
+              <div style="display:grid; gap:6px; max-height:170px; overflow-y:auto; padding:8px; background:#fff; border:1px solid #cbd5e1; border-radius:8px;">
+                ${docItems
+                  .map(
+                    (doc, idx) => `
+                  <label style="display:flex; gap:8px; align-items:flex-start; font-size:0.78rem; cursor:pointer;">
+                    <input type="checkbox" ${this.drawer.checkedDocs[idx] ? 'checked' : ''} onchange="FinSyncPMS.toggleDrawerDoc(${idx}, this.checked)">
+                    <span style="${this.drawer.checkedDocs[idx] ? 'text-decoration:line-through; color:#94a3b8;' : 'color:#0f172a;'}">${esc(doc)}</span>
+                  </label>
+                `
+                  )
+                  .join('')}
+              </div>
+            </div>
+
+            <label class="form-label-admin">Ready-to-Send WhatsApp Message</label>
+            <textarea rows="7" class="form-input-admin" style="font-family:monospace; font-size:0.76rem; background:#0f172a; color:#6ee7b7;"
+              oninput="FinSyncPMS.setDrawerWaDraft(this.value)">${esc(waMessage)}</textarea>
+            <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">
+              <button type="button" class="btn-admin btn-admin-outline" onclick="FinSyncPMS.copyText(FinSyncPMS.getCurrentDrawerWa())">
+                <i class="fa-regular fa-copy"></i> Copy Draft
+              </button>
+              <button type="button" class="btn-admin" style="background:#059669; color:#fff;" onclick="FinSyncPMS.sendDrawerWa('${esc(task.id)}')">
+                <i class="fa-brands fa-whatsapp"></i> Queue WA Reminder (Office Bot)
+              </button>
+            </div>
+          </div>
+
+          <div class="pms-box">
+            <h4 style="margin:0 0 10px; font-size:0.95rem;">Append-Only Work &amp; Audit History (${logs.length})</h4>
+            ${
+              logs.length === 0
+                ? `<p style="font-size:0.78rem; color:#94a3b8;">No stage updates logged yet.</p>`
+                : logs
+                    .map(
+                      (l) => `
+                  <div style="border-left:3px solid #2563eb; padding:6px 10px; margin-bottom:8px; background:#f8fafc; border-radius:0 6px 6px 0; font-size:0.78rem;">
+                    <div style="display:flex; justify-content:space-between;">
+                      <strong>${esc(l.status)} (+${Number(l.time_spent_minutes || 0)} mins)</strong>
+                      <span style="color:#64748b;">${new Date(l.created_at).toLocaleString()}</span>
+                    </div>
+                    <div style="color:#334155; margin-top:3px;">${esc(l.remark)}</div>
+                  </div>
+                `
+                    )
+                    .join('')
+            }
+          </div>
+        `;
+      } else {
+        tabBody = `
+          <div class="pms-box pms-box-muted">
+            <label class="form-label-admin">Browse All 13 Imported ODS Sheets (1,200 Rows Total)</label>
+            <select class="form-input-admin" onchange="FinSyncPMS.setDrawerOdsSheet(this.value)">
+              ${sheets.map((s) => `<option value="${esc(s.id)}" ${activeSheet?.id === s.id ? 'selected' : ''}>Sheet ${s.sheet_index + 1}: ${esc(s.sheet_name)} (${s.raw_row_count} rows)</option>`).join('')}
+            </select>
+            ${activeSheet?.note ? `<p style="margin:8px 0 0; font-size:0.78rem; color:#475569;">${esc(activeSheet.note)}</p>` : ''}
+            ${
+              (activeSheet?.portal_urls || []).length
+                ? `<div style="margin-top:8px; display:flex; flex-wrap:wrap; gap:6px;">
+                    ${(activeSheet.portal_urls || []).map((u) => `<a href="${esc(u)}" target="_blank" class="pms-badge" style="text-decoration:none; background:#dbeafe; color:#1e40af;">${esc(u)}</a>`).join('')}
+                  </div>`
+                : ''
+            }
+          </div>
+
+          ${(activeSheet?.sections || [])
+            .map((sec, idx) => {
+              const isOpen = this.drawer.expandedSections[idx] ?? idx < 2;
+              return `
+                <div class="pms-box" style="padding:0; overflow:hidden;">
+                  <button type="button" onclick="FinSyncPMS.toggleOdsSection(${idx})"
+                    style="width:100%; text-align:left; padding:12px 16px; background:#f8fafc; border:none; font-weight:700; font-size:0.84rem; color:#0f172a; display:flex; justify-content:space-between; cursor:pointer;">
+                    <span>${esc(sec.heading || 'Playbook Section')} (${(sec.items || []).length})</span>
+                    <span>${isOpen ? '−' : '+'}</span>
+                  </button>
+                  ${
+                    isOpen
+                      ? `<ul style="margin:0; padding:12px 18px 12px 30px; font-size:0.78rem; color:#334155; display:flex; flex-direction:column; gap:5px;">
+                          ${(sec.items || []).map((item) => `<li>${esc(item)}</li>`).join('')}
+                        </ul>`
+                      : ''
+                  }
+                </div>
+              `;
+            })
+            .join('')}
+        `;
+      }
+
+      overlay.innerHTML = `
+        <div class="pms-drawer-backdrop" onclick="if(event.target===this) FinSyncPMS.closeOverlay()">
+          <aside class="pms-drawer-panel">
+            <div class="pms-drawer-header">
+              <div>
+                <div style="font-size:0.72rem; color:#fbbf24; font-weight:700; text-transform:uppercase;">Help / Process SOP Drawer</div>
+                <h3 style="margin:2px 0; font-size:1.05rem;">${esc(task.client_name)} — ${esc(task.task_name)}</h3>
+                <div style="font-size:0.75rem; color:#cbd5e1;">Status: ${esc(task.status)} • Time Logged: ${formatMins(task.time_spent_minutes)}</div>
+              </div>
+              <button type="button" onclick="FinSyncPMS.closeOverlay()" style="background:none; border:none; color:#ffffff; font-size:1.4rem; cursor:pointer;">&times;</button>
+            </div>
+            <div class="pms-drawer-tabs">
+              <button type="button" class="pms-tab-pill ${this.drawer.activeTab === 'sop' ? 'active' : ''}" onclick="FinSyncPMS.setDrawerTab('sop')">Core SOP &amp; WA Reminder</button>
+              <button type="button" class="pms-tab-pill ${this.drawer.activeTab === 'ods' ? 'active' : ''}" onclick="FinSyncPMS.setDrawerTab('ods')">13 ODS Workflow Playbooks (${activeSheet?.raw_row_count || 0} rows)</button>
+            </div>
+            <div class="pms-drawer-body">${tabBody}</div>
+          </aside>
+        </div>
+      `;
+    },
+
+    setDrawerTab(tab) {
+      this.drawer.activeTab = tab;
+      this.renderDrawerOverlay();
+    },
+
+    setDrawerOdsSheet(sheetId) {
+      this.drawer.odsSheetId = sheetId;
+      this.drawer.checkedDocs = {};
+      this.drawer.waEdited = false;
+      this.renderDrawerOverlay();
+    },
+
+    toggleOdsSection(idx) {
+      this.drawer.expandedSections[idx] = !(this.drawer.expandedSections[idx] ?? idx < 2);
+      this.renderDrawerOverlay();
+    },
+
+    setDrawerClientType(clientType) {
+      this.drawer.clientType = clientType;
+      this.drawer.waEdited = false;
+      this.renderDrawerOverlay();
+    },
+
+    toggleDrawerDoc(idx, checked) {
+      this.drawer.checkedDocs[idx] = checked;
+      this.drawer.waEdited = false;
+      this.renderDrawerOverlay();
+    },
+
+    setDrawerWaDraft(val) {
+      this.drawer.customWaDraft = val;
+      this.drawer.waEdited = true;
+    },
+
+    getCurrentDrawerWa() {
+      const task = (this.state?.clientTasks || []).find((t) => t.id === this.drawer.taskId);
+      const sheet = this.getOdsSheet(this.drawer.odsSheetId, task);
+      const docs = sheet?.client_documents_required || [];
+      const pending = docs.filter((_, idx) => !this.drawer.checkedDocs[idx]);
+      return this.drawer.waEdited
+        ? this.drawer.customWaDraft
+        : this.buildWaChecklistDraft({
+            clientName: task?.client_name,
+            taskName: task?.task_name,
+            sheet,
+            clientType: this.drawer.clientType,
+            customItems: pending.length ? pending : docs,
+            dueDate: task?.due_date,
+            periodLabel: task?.period_label,
+          });
+    },
+
+    toggleEditSop(on) {
+      const task = (this.state?.clientTasks || []).find((t) => t.id === this.drawer.taskId);
+      if (on && task) {
+        this.drawer.draftSop = (task.sop_steps || []).map((s, i) => ({ order: i + 1, step: s.step }));
+      }
+      this.drawer.editingSop = on;
+      this.renderDrawerOverlay();
+    },
+
+    updateDraftSop(idx, val) {
+      if (this.drawer.draftSop[idx]) this.drawer.draftSop[idx].step = val;
+    },
+
+    moveDraftSop(idx, dir) {
+      const next = idx + dir;
+      if (next < 0 || next >= this.drawer.draftSop.length) return;
+      const arr = this.drawer.draftSop;
+      [arr[idx], arr[next]] = [arr[next], arr[idx]];
+      this.renderDrawerOverlay();
+    },
+
+    removeDraftSop(idx) {
+      this.drawer.draftSop.splice(idx, 1);
+      this.renderDrawerOverlay();
+    },
+
+    addDraftSop() {
+      this.drawer.draftSop.push({ order: this.drawer.draftSop.length + 1, step: '' });
+      this.renderDrawerOverlay();
+    },
+
+    async saveSopSteps(taskMasterId) {
+      try {
+        const cleaned = this.drawer.draftSop
+          .map((s, idx) => ({ order: idx + 1, step: String(s.step || '').trim() }))
+          .filter((s) => s.step);
+        await this.api('sop', 'PATCH', { taskMasterId, sopSteps: cleaned });
+        this.drawer.editingSop = false;
+        await this.ensureLoaded(true);
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    async handleReassign(clientTaskId, newAssigneeId) {
+      try {
+        await this.api('reassign', 'POST', { clientTaskId, newAssigneeId: newAssigneeId || null });
+        await this.ensureLoaded(true);
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    async handleFollowUpSave(clientTaskId) {
+      const el = document.getElementById('pmsDrawerFollowUpDate');
+      const dueDate = el ? el.value : '';
+      if (!dueDate) return alert('Select a Follow-Up Date first.');
+      try {
+        const res = await this.api('followup', 'POST', { clientTaskId, dueDate });
+        this.drawer.calendarRes = res;
+        await this.ensureLoaded(true);
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    downloadIcs() {
+      if (!this.drawer.calendarRes?.icsContent) return;
+      const blob = new Blob([this.drawer.calendarRes.icsContent], { type: 'text/calendar;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `finsync-followup-${Date.now()}.ics`;
+      a.click();
+    },
+
+    async sendDrawerWa(taskId) {
+      const task = (this.state?.clientTasks || []).find((t) => t.id === taskId);
+      if (!task) return;
+      const phone = task.client_phone || prompt(`Enter WhatsApp number for ${task.client_name}:`, '');
+      if (!phone) return;
+      try {
+        const res = await this.api('whatsapp', 'POST', {
+          phone,
+          clientName: task.client_name,
+          taskName: task.task_name,
+          sheetId: this.drawer.odsSheetId,
+          message: this.getCurrentDrawerWa(),
+        });
+        alert(res.hostNote || 'WhatsApp reminder queued for Office Bot!');
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    copyText(txt) {
+      navigator.clipboard?.writeText(txt).then(
+        () => alert('Copied to clipboard!'),
+        () => alert('Copy failed — please copy manually.')
+      );
+    },
+
+    // ================= 3. PROGRESS & NEW ENGAGEMENT MODALS =================
+    openProgressModal(taskId) {
+      const task = (this.state?.clientTasks || []).find((t) => t.id === taskId);
+      if (!task) return;
+      const overlay = document.getElementById('pmsOverlayRoot');
+      if (!overlay) return;
+      this.progressDraft = { taskId, status: task.status, mins: 30 };
+
+      overlay.innerHTML = `
+        <div class="admin-modal-overlay active" style="z-index:12000;">
+          <div class="admin-modal" style="max-width:520px; width:95%;">
+            <div class="modal-header">
+              <div>
+                <h3 style="margin:0;">Update Progress (Mandatory Time &amp; Remark)</h3>
+                <small style="color:#64748b;">${esc(task.client_name)} — ${esc(task.task_name)}</small>
+              </div>
+              <button type="button" class="modal-close-btn" onclick="FinSyncPMS.closeOverlay()">&times;</button>
+            </div>
+            <form onsubmit="FinSyncPMS.submitProgress(event)">
+              <div class="form-group-admin">
+                <label class="form-label-admin">Next Compliance Status</label>
+                <select id="pmsProgStatus" class="form-input-admin">
+                  ${TASK_STATUSES.map((s) => `<option value="${esc(s)}" ${s === task.status ? 'selected' : ''}>${esc(s)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="form-group-admin">
+                <label class="form-label-admin">Time Spent Preset or Custom Minutes</label>
+                <div class="pms-preset-row">
+                  ${TIME_PRESETS.map(
+                    (m) => `<button type="button" class="pms-preset-btn ${m === 30 ? 'active' : ''}" onclick="FinSyncPMS.pickTimePreset(${m}, this)">${m === 60 ? '1 hr' : `${m}m`}</button>`
+                  ).join('')}
+                  <input type="number" id="pmsProgMins" min="1" max="1440" value="30" class="form-input-admin" style="width:95px;" oninput="FinSyncPMS.validateProgressBtn()">
+                </div>
+              </div>
+              <div class="form-group-admin">
+                <label class="form-label-admin">Mandatory Work / Stage Remark</label>
+                <textarea id="pmsProgRemark" rows="3" class="form-input-admin" required placeholder="What was completed or awaited? (Required)" oninput="FinSyncPMS.validateProgressBtn()"></textarea>
+              </div>
+              <div style="display:flex; justify-content:flex-end; gap:8px;">
+                <button type="button" class="btn-admin btn-admin-outline" onclick="FinSyncPMS.closeOverlay()">Cancel</button>
+                <button type="submit" id="pmsProgSubmitBtn" class="btn-admin btn-admin-primary" disabled>Save Progress</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      `;
+    },
+
+    pickTimePreset(mins, btn) {
+      const inp = document.getElementById('pmsProgMins');
+      if (inp) inp.value = String(mins);
+      document.querySelectorAll('.pms-preset-btn').forEach((b) => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      this.validateProgressBtn();
+    },
+
+    validateProgressBtn() {
+      const mins = Number(document.getElementById('pmsProgMins')?.value || 0);
+      const remark = String(document.getElementById('pmsProgRemark')?.value || '').trim();
+      const btn = document.getElementById('pmsProgSubmitBtn');
+      if (btn) btn.disabled = !(mins > 0 && remark.length > 0);
+    },
+
+    async submitProgress(e) {
+      e.preventDefault();
+      const status = document.getElementById('pmsProgStatus')?.value;
+      const timeSpentMinutes = Number(document.getElementById('pmsProgMins')?.value || 0);
+      const remark = String(document.getElementById('pmsProgRemark')?.value || '').trim();
+      try {
+        await this.api('update-progress', 'POST', {
+          clientTaskId: this.progressDraft.taskId,
+          status,
+          timeSpentMinutes,
+          remark,
+        });
+        this.closeOverlay();
+        await this.ensureLoaded(true);
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    openCreateModal() {
+      const overlay = document.getElementById('pmsOverlayRoot');
+      if (!overlay || !this.state) return;
+      const clients = this.state.clients || [];
+      const activeMasters = (this.state.tasksMaster || []).filter((m) => m.is_active);
+      const activeEmps = (this.state.employees || []).filter((e) => e.is_active);
+      const today = new Date().toISOString().slice(0, 10);
+
+      overlay.innerHTML = `
+        <div class="admin-modal-overlay active" style="z-index:12000;">
+          <div class="admin-modal" style="max-width:560px; width:95%;">
+            <div class="modal-header">
+              <div>
+                <h3 style="margin:0;">New Single-Task Engagement</h3>
+                <small style="color:#64748b;">Attaches SOP checklist (${activeMasters.length} active services)</small>
+              </div>
+              <button type="button" class="modal-close-btn" onclick="FinSyncPMS.closeOverlay()">&times;</button>
+            </div>
+            <form onsubmit="FinSyncPMS.submitCreate(event)">
+              <div class="form-group-admin">
+                <label class="form-label-admin">Client</label>
+                <select id="pmsNewClient" class="form-input-admin" required>
+                  ${clients.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="form-group-admin">
+                <label class="form-label-admin">Master Service (SOP Auto-Linked)</label>
+                <select id="pmsNewMaster" class="form-input-admin" required>
+                  ${activeMasters.map((m) => `<option value="${m.id}">#${m.id} ${esc(m.name)} (${esc(m.department_name)} • ${(m.sop_steps || []).length} SOPs)</option>`).join('')}
+                </select>
+              </div>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                <div class="form-group-admin">
+                  <label class="form-label-admin">Assign To</label>
+                  <select id="pmsNewEmp" class="form-input-admin">
+                    <option value="">Unassigned</option>
+                    ${activeEmps.map((e) => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="form-group-admin">
+                  <label class="form-label-admin">Due Date</label>
+                  <input type="date" id="pmsNewDue" class="form-input-admin" value="${today}" required>
+                </div>
+              </div>
+              <div class="pms-box pms-box-muted" style="margin-bottom:14px;">
+                <label style="display:flex; align-items:center; gap:8px; font-weight:700; font-size:0.82rem; cursor:pointer;">
+                  <input type="checkbox" id="pmsNewRec" onchange="document.getElementById('pmsNewFreqWrap').style.display=this.checked?'block':'none'">
+                  Zero-Approval Recurring Cycle (Auto-create next cycle on schedule)
+                </label>
+                <div id="pmsNewFreqWrap" style="display:none; margin-top:8px;">
+                  <select id="pmsNewFreq" class="form-input-admin">
+                    <option value="monthly">Monthly</option>
+                    <option value="quarterly">Quarterly</option>
+                    <option value="yearly">Yearly</option>
+                  </select>
+                </div>
+              </div>
+              <div style="display:flex; justify-content:flex-end; gap:8px;">
+                <button type="button" class="btn-admin btn-admin-outline" onclick="FinSyncPMS.closeOverlay()">Cancel</button>
+                <button type="submit" class="btn-admin btn-admin-primary">Create Engagement</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      `;
+    },
+
+    async submitCreate(e) {
+      e.preventDefault();
+      try {
+        await this.api('create-task', 'POST', {
+          clientId: document.getElementById('pmsNewClient')?.value,
+          taskMasterId: Number(document.getElementById('pmsNewMaster')?.value),
+          assigneeId: document.getElementById('pmsNewEmp')?.value || null,
+          dueDate: document.getElementById('pmsNewDue')?.value,
+          makeRecurring: Boolean(document.getElementById('pmsNewRec')?.checked),
+          frequency: document.getElementById('pmsNewFreq')?.value,
+        });
+        this.closeOverlay();
+        await this.ensureLoaded(true);
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    async runRecurring() {
+      try {
+        const res = await this.api('recurring', 'POST', {});
+        alert(`Recurring engine ran: ${res.createdCount || 0} due engagement(s) activated.`);
+        await this.ensureLoaded(true);
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    // ================= 4. MULTI-ENTITY BILLING & 6-DIGIT OTP =================
+    renderBilling() {
+      const root = document.getElementById('pmsBillingRoot');
+      if (!root) return;
+      if (this.error) {
+        root.innerHTML = `<div class="admin-card" style="color:#b91c1c;">${esc(this.error)}</div>`;
+        return;
+      }
+      if (!this.state) return;
+
+      const readyTasks = (this.state.clientTasks || []).filter(
+        (t) => t.status === 'Completed' && t.billing_status === 'unbilled'
+      );
+      const grouped = {};
+      for (const t of readyTasks) {
+        grouped[t.client_id] = grouped[t.client_id] || { clientName: t.client_name, tasks: [] };
+        grouped[t.client_id].tasks.push(t);
+      }
+      const clientGroups = Object.entries(grouped);
+      if (
+        !this.billing.selectedClientId ||
+        (!grouped[this.billing.selectedClientId] && clientGroups.length > 0)
+      ) {
+        this.billing.selectedClientId = clientGroups[0]?.[0] || null;
+      }
+
+      const entities = this.state.billingEntities || [];
+      const activeEntity = entities.find((e) => e.id === this.billing.entityId) || entities[0];
+      const activeGroup = this.billing.selectedClientId ? grouped[this.billing.selectedClientId] : null;
+      const selectedItems = (activeGroup?.tasks || []).filter((t) => this.billing.selectedTaskIds[t.id]);
+      const subtotal = selectedItems.reduce(
+        (acc, t) => acc + Number(this.billing.feesByTaskId[t.id] ?? 2500),
+        0
+      );
+      const isGst = Boolean(activeEntity?.gst_enabled);
+      const cgst = isGst && this.billing.gstMode === 'cgst_sgst' ? Math.round(subtotal * 9) / 100 : 0;
+      const sgst = isGst && this.billing.gstMode === 'cgst_sgst' ? Math.round(subtotal * 9) / 100 : 0;
+      const igst = isGst && this.billing.gstMode === 'igst' ? Math.round(subtotal * 18) / 100 : 0;
+      const total = subtotal + cgst + sgst + igst;
+
+      const invoices = this.state.invoices || [];
+
+      root.innerHTML = `
+        <div class="pms-toolbar">
+          <div>
+            <h2 style="margin:0; font-size:1.18rem;">Ready to Bill &amp; 3-Entity GST Consolidation</h2>
+            <p style="margin:3px 0 0; font-size:0.78rem; color:#64748b;">
+              Separate FY sequences: KKS (18% GST) • SA (Non-GST) • KS (Non-GST) • Proforma -> Final Conversion • 6-Digit Email OTP Settlement
+            </p>
+          </div>
+          <span class="pms-badge pms-badge-paid">${readyTasks.length} Completed Tasks Ready</span>
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(380px, 1fr)); gap:16px;">
+          <div class="admin-card">
+            <h3 style="margin:0 0 10px; font-size:0.98rem;">1. Client Consolidation Bucket</h3>
+            ${
+              clientGroups.length === 0
+                ? `<p style="font-size:0.82rem; color:#64748b;">No Completed + Unbilled tasks right now. Mark a task Completed on the Compliance Board to bill it here.</p>`
+                : `
+                <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px;">
+                  ${clientGroups
+                    .map(
+                      ([cid, grp]) => `
+                    <button type="button" class="pms-tab-pill ${this.billing.selectedClientId === cid ? 'active' : ''}"
+                      onclick="FinSyncPMS.selectBillingClient('${esc(cid)}')">
+                      ${esc(grp.clientName)} (${grp.tasks.length})
+                    </button>
+                  `
+                    )
+                    .join('')}
+                </div>
+                <div style="display:flex; flex-direction:column; gap:8px;">
+                  ${(activeGroup?.tasks || [])
+                    .map((t) => {
+                      const checked = Boolean(this.billing.selectedTaskIds[t.id]);
+                      const fee = this.billing.feesByTaskId[t.id] ?? 2500;
+                      return `
+                        <div class="pms-box" style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 12px;">
+                          <label style="display:flex; gap:8px; align-items:flex-start; cursor:pointer; flex:1;">
+                            <input type="checkbox" ${checked ? 'checked' : ''} onchange="FinSyncPMS.toggleBillTask('${esc(t.id)}', this.checked)">
+                            <div>
+                              <strong style="font-size:0.82rem;">${esc(t.task_name)}</strong>
+                              <div style="font-size:0.72rem; color:#64748b;">SAC ${esc(t.hsn_sac)} • ${formatMins(t.time_spent_minutes)} • ${esc(t.period_label || 'One-Time')}</div>
+                            </div>
+                          </label>
+                          <div style="display:flex; align-items:center; gap:4px;">
+                            <span style="font-size:0.78rem; color:#64748b;">₹</span>
+                            <input type="number" class="form-input-admin" style="width:105px;" value="${fee}"
+                              oninput="FinSyncPMS.setBillTaskFee('${esc(t.id)}', this.value)">
+                          </div>
+                        </div>
+                      `;
+                    })
+                    .join('')}
+                </div>
+              `
+            }
+          </div>
+
+          <div class="admin-card">
+            <h3 style="margin:0 0 10px; font-size:0.98rem;">2. Billing Entity &amp; Tax Config</h3>
+            <div class="form-group-admin">
+              <label class="form-label-admin">Billing Entity</label>
+              <select class="form-input-admin" onchange="FinSyncPMS.setBillingEntity(this.value)">
+                ${entities
+                  .map(
+                    (e) =>
+                      `<option value="${esc(e.id)}" ${e.id === activeEntity?.id ? 'selected' : ''}>${esc(e.name)} (${esc(e.prefix)}) — ${e.gst_enabled ? '18% GST' : 'Non-GST'}</option>`
+                  )
+                  .join('')}
+              </select>
+            </div>
+            ${
+              isGst
+                ? `<div class="form-group-admin">
+                    <label class="form-label-admin">GST Place of Supply Mode</label>
+                    <select class="form-input-admin" onchange="FinSyncPMS.setBillingGstMode(this.value)">
+                      <option value="cgst_sgst" ${this.billing.gstMode === 'cgst_sgst' ? 'selected' : ''}>Intra-State: 9% CGST + 9% SGST</option>
+                      <option value="igst" ${this.billing.gstMode === 'igst' ? 'selected' : ''}>Inter-State: 18% IGST</option>
+                    </select>
+                  </div>`
+                : `<div class="pms-badge" style="margin-bottom:12px;">Non-GST Entity Selected (0% Tax)</div>`
+            }
+
+            <div class="pms-box pms-box-muted" style="font-size:0.82rem; margin-bottom:12px;">
+              <div style="display:flex; justify-content:space-between;"><span>Subtotal:</span><strong>₹ ${subtotal.toFixed(2)}</strong></div>
+              ${isGst && this.billing.gstMode === 'cgst_sgst' ? `<div style="display:flex; justify-content:space-between;"><span>CGST (9%) + SGST (9%):</span><strong>₹ ${(cgst + sgst).toFixed(2)}</strong></div>` : ''}
+              ${isGst && this.billing.gstMode === 'igst' ? `<div style="display:flex; justify-content:space-between;"><span>IGST (18%):</span><strong>₹ ${igst.toFixed(2)}</strong></div>` : ''}
+              <div style="display:flex; justify-content:space-between; font-size:1rem; margin-top:6px; padding-top:6px; border-top:1px solid #cbd5e1;">
+                <strong>Grand Total:</strong><strong>₹ ${total.toFixed(2)}</strong>
+              </div>
+            </div>
+
+            <label style="display:flex; gap:8px; align-items:center; font-size:0.78rem; font-weight:600; margin-bottom:12px; cursor:pointer;">
+              <input type="checkbox" ${this.billing.pushToTally ? 'checked' : ''} onchange="FinSyncPMS.billing.pushToTally=this.checked">
+              Push Final Invoice as Sales Voucher to Tally Queue
+            </label>
+
+            <div style="display:flex; gap:8px;">
+              <button type="button" class="btn-admin btn-admin-outline" style="flex:1;" ${selectedItems.length ? '' : 'disabled'} onclick="FinSyncPMS.submitInvoice('proforma')">
+                Issue Proforma (PRO)
+              </button>
+              <button type="button" class="btn-admin btn-admin-primary" style="flex:1;" ${selectedItems.length ? '' : 'disabled'} onclick="FinSyncPMS.submitInvoice('final')">
+                Issue Final Invoice
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="pms-table-wrap">
+          <div style="padding:14px 16px; border-bottom:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center;">
+            <h3 style="margin:0; font-size:0.98rem;">Invoices &amp; OTP-Gated Settlement Register (${invoices.length})</h3>
+          </div>
+          <table class="pms-table">
+            <thead>
+              <tr>
+                <th>Invoice #</th>
+                <th>Entity / Client</th>
+                <th>Services</th>
+                <th>Amount &amp; GST</th>
+                <th>Pay Link</th>
+                <th>Settlement</th>
+                <th>OTP Protected Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${
+                invoices.length === 0
+                  ? `<tr><td colspan="7" style="text-align:center; padding:20px; color:#64748b;">No FinSync invoices generated yet.</td></tr>`
+                  : invoices
+                      .map((inv) => {
+                        const payUrl = buildPayLink(inv.invoice_number, inv.total || inv.amount, inv.client_name, inv.service);
+                        const settled = inv.settlement_status === 'settled' || inv.status === 'Paid';
+                        return `
+                      <tr>
+                        <td>
+                          <strong>${esc(inv.invoice_number)}</strong>
+                          <div><span class="pms-badge ${inv.invoice_type === 'proforma' ? 'pms-badge-proforma' : ''}">${esc(inv.invoice_type)}</span></div>
+                        </td>
+                        <td>
+                          <strong>${esc(inv.client_name)}</strong>
+                          <div style="font-size:0.72rem; color:#64748b;">${esc(inv.billing_entity_name)}</div>
+                        </td>
+                        <td style="max-width:250px;">${esc(inv.service)}</td>
+                        <td>
+                          <strong>₹ ${Number(inv.total || inv.amount || 0).toFixed(2)}</strong>
+                          <div style="font-size:0.7rem; color:#64748b;">${esc(inv.gst_mode || 'none')}</div>
+                        </td>
+                        <td><a href="${esc(payUrl)}" target="_blank" style="color:#2563eb; font-weight:700;">Open /pay</a></td>
+                        <td>
+                          <span class="pms-badge ${settled ? 'pms-badge-paid' : ''}">${settled ? 'Settled / Paid' : esc(inv.status || 'Unpaid')}</span>
+                          ${inv.payment_reference ? `<div style="font-size:0.7rem; color:#64748b;">Ref: ${esc(inv.payment_reference)}</div>` : ''}
+                        </td>
+                        <td>
+                          <div style="display:flex; flex-wrap:wrap; gap:5px;">
+                            ${
+                              inv.invoice_type === 'proforma' && inv.status !== 'Converted to Final'
+                                ? `<button type="button" class="btn-admin btn-admin-primary" style="padding:4px 8px; font-size:0.72rem;" onclick="FinSyncPMS.convertProforma('${esc(inv.id)}')">Convert -> Final</button>`
+                                : ''
+                            }
+                            ${
+                              settled
+                                ? `<button type="button" class="btn-admin btn-admin-outline" style="padding:4px 8px; font-size:0.72rem;" onclick="FinSyncPMS.openOtpModal('${esc(inv.id)}', 'edit_payment')">Edit (OTP)</button>
+                                   <button type="button" class="btn-admin btn-admin-outline" style="padding:4px 8px; font-size:0.72rem; color:#dc2626;" onclick="FinSyncPMS.openOtpModal('${esc(inv.id)}', 'unmark')">Unmark (OTP)</button>`
+                                : `<button type="button" class="btn-admin" style="padding:4px 8px; font-size:0.72rem; background:#059669; color:#fff;" onclick="FinSyncPMS.openOtpModal('${esc(inv.id)}', 'mark_settled')">Mark Settled (OTP)</button>`
+                            }
+                          </div>
+                        </td>
+                      </tr>
+                    `;
+                      })
+                      .join('')
+              }
+            </tbody>
+          </table>
+        </div>
+      `;
+    },
+
+    selectBillingClient(cid) {
+      this.billing.selectedClientId = cid;
+      this.billing.selectedTaskIds = {};
+      this.renderBilling();
+    },
+
+    toggleBillTask(tid, checked) {
+      this.billing.selectedTaskIds[tid] = checked;
+      this.renderBilling();
+    },
+
+    setBillTaskFee(tid, fee) {
+      this.billing.feesByTaskId[tid] = Number(fee || 0);
+      this.renderBilling();
+    },
+
+    setBillingEntity(id) {
+      this.billing.entityId = id;
+      this.renderBilling();
+    },
+
+    setBillingGstMode(mode) {
+      this.billing.gstMode = mode;
+      this.renderBilling();
+    },
+
+    async submitInvoice(invoiceType) {
+      const tasks = (this.state?.clientTasks || []).filter(
+        (t) => t.client_id === this.billing.selectedClientId && this.billing.selectedTaskIds[t.id]
+      );
+      if (!tasks.length) return alert('Select at least one Completed task.');
+      try {
+        await this.api('create-invoice', 'POST', {
+          invoiceType,
+          billingEntityId: this.billing.entityId,
+          clientId: this.billing.selectedClientId,
+          gstMode: this.billing.gstMode,
+          pushToTally: this.billing.pushToTally,
+          lineItems: tasks.map((t) => ({
+            client_task_id: t.id,
+            description: t.task_name,
+            hsn_sac: t.hsn_sac || '998232',
+            fee: Number(this.billing.feesByTaskId[t.id] ?? 2500),
+            quantity: 1,
+          })),
+        });
+        this.billing.selectedTaskIds = {};
+        await this.ensureLoaded(true);
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    async convertProforma(proformaId) {
+      const pro = (this.state?.invoices || []).find((i) => i.id === proformaId);
+      if (!pro) return;
+      try {
+        await this.api('create-invoice', 'POST', {
+          invoiceType: 'final',
+          billingEntityId: pro.billing_entity_id,
+          clientId: pro.client_id,
+          gstMode: pro.gst_mode === 'none' ? 'none' : pro.gst_mode || 'cgst_sgst',
+          lineItems: pro.line_items?.length
+            ? pro.line_items
+            : [{ description: pro.service, hsn_sac: '998232', fee: pro.subtotal || pro.amount, quantity: 1 }],
+          convertFromProformaId: pro.id,
+          pushToTally: true,
+        });
+        await this.ensureLoaded(true);
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    openOtpModal(invoiceId, action) {
+      const overlay = document.getElementById('pmsOverlayRoot');
+      if (!overlay) return;
+      this.otpState = { invoiceId, action, challengeId: null, targetEmail: '' };
+      overlay.innerHTML = `
+        <div class="admin-modal-overlay active" style="z-index:12000;">
+          <div class="admin-modal" style="max-width:460px; width:95%;">
+            <div class="modal-header">
+              <div>
+                <h3 style="margin:0;">6-Digit Email OTP Settlement Guard</h3>
+                <small style="color:#64748b;">Invoice: ${esc(invoiceId)} • Action: ${esc(action)}</small>
+              </div>
+              <button type="button" class="modal-close-btn" onclick="FinSyncPMS.closeOverlay()">&times;</button>
+            </div>
+            <div id="pmsOtpStep1">
+              ${
+                action !== 'unmark'
+                  ? `<div class="form-group-admin">
+                      <label class="form-label-admin">Payment Mode</label>
+                      <select id="pmsOtpPayMode" class="form-input-admin">
+                        <option value="UPI / QR">UPI / QR</option>
+                        <option value="NEFT / RTGS">NEFT / RTGS</option>
+                        <option value="Cheque">Cheque</option>
+                        <option value="Cash">Cash</option>
+                      </select>
+                    </div>
+                    <div class="form-group-admin">
+                      <label class="form-label-admin">UTR / Transaction Reference</label>
+                      <input type="text" id="pmsOtpPayRef" class="form-input-admin" placeholder="e.g. UTR501928374">
+                    </div>`
+                  : ''
+              }
+              <button type="button" class="btn-admin btn-admin-primary" style="width:100%;" onclick="FinSyncPMS.requestOtp()">
+                Send 6-Digit OTP to info@cakiran.co.in
+              </button>
+            </div>
+            <div id="pmsOtpStep2" style="display:none; margin-top:14px; border-top:1px solid #e2e8f0; padding-top:14px;">
+              <p id="pmsOtpInfoMsg" style="font-size:0.78rem; color:#059669; font-weight:700;"></p>
+              <div class="form-group-admin">
+                <label class="form-label-admin">Enter 6-Digit OTP</label>
+                <input type="text" id="pmsOtpCode" maxlength="6" class="form-input-admin" style="font-family:monospace; font-size:1.1rem; letter-spacing:4px;" placeholder="000000">
+              </div>
+              <button type="button" class="btn-admin" style="width:100%; background:#059669; color:#fff;" onclick="FinSyncPMS.verifyOtpConfirm()">
+                Verify OTP &amp; Confirm
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    },
+
+    async requestOtp() {
+      try {
+        const res = await this.api('otp-request', 'POST', {
+          invoiceId: this.otpState.invoiceId,
+          action: this.otpState.action,
+        });
+        this.otpState.challengeId = res.challengeId;
+        const step2 = document.getElementById('pmsOtpStep2');
+        const msg = document.getElementById('pmsOtpInfoMsg');
+        if (step2) step2.style.display = 'block';
+        if (msg) {
+          msg.textContent = res.sent
+            ? `OTP sent to ${res.targetEmail}. Valid for 10 minutes.`
+            : `Challenge created for ${res.targetEmail}, but SMTP_PASS is not yet configured in Vercel (${res.deliveryMode}).`;
+        }
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    async verifyOtpConfirm() {
+      try {
+        await this.api('otp-verify', 'POST', {
+          challengeId: this.otpState.challengeId,
+          otpCode: document.getElementById('pmsOtpCode')?.value,
+          invoiceId: this.otpState.invoiceId,
+          action: this.otpState.action,
+          paymentMode: document.getElementById('pmsOtpPayMode')?.value,
+          paymentReference: document.getElementById('pmsOtpPayRef')?.value,
+        });
+        this.closeOverlay();
+        await this.ensureLoaded(true);
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    // ================= 5. TEAM EXIT TRANSFER & RECURRING =================
+    renderTeam() {
+      const root = document.getElementById('pmsTeamRoot');
+      if (!root || !this.state) return;
+      const employees = this.state.employees || [];
+      const templates = this.state.recurrenceTemplates || [];
+      const tasks = this.state.clientTasks || [];
+
+      root.innerHTML = `
+        <div class="pms-toolbar">
+          <div>
+            <h2 style="margin:0; font-size:1.18rem;">Team Directory &amp; Exit Transfer Policy</h2>
+            <p style="margin:3px 0 0; font-size:0.78rem; color:#64748b;">
+              Employees are never deleted. Disabling a member atomically transfers active tasks AND future recurrence templates.
+            </p>
+          </div>
+        </div>
+
+        <div class="pms-table-wrap">
+          <table class="pms-table">
+            <thead>
+              <tr>
+                <th>Staff Member</th>
+                <th>Work Email / Role</th>
+                <th>Status</th>
+                <th>Active Tasks</th>
+                <th>Recurring Templates</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${employees
+                .map((emp) => {
+                  const activeT = tasks.filter((t) => t.assignee_id === emp.id && t.status !== 'Completed').length;
+                  const activeR = templates.filter((r) => r.assignee_id === emp.id && r.is_active).length;
+                  return `
+                    <tr>
+                      <td><strong>${esc(emp.name)}</strong><div style="font-size:0.72rem; color:#64748b;">${esc(emp.designation || '')}</div></td>
+                      <td>${esc(emp.work_email || '')}<div style="font-size:0.7rem; text-transform:uppercase; color:#64748b;">${esc(emp.role)}</div></td>
+                      <td>${emp.is_active ? `<span class="pms-badge pms-badge-paid">Active</span>` : `<span class="pms-badge">Exited (${esc(emp.exit_date || 'Disabled')})</span>`}</td>
+                      <td><strong>${activeT}</strong></td>
+                      <td><strong>${activeR}</strong></td>
+                      <td>
+                        ${
+                          emp.is_active && emp.role !== 'admin'
+                            ? `<button type="button" class="btn-admin btn-admin-outline" style="color:#dc2626;" onclick="FinSyncPMS.openDisableStaffModal('${esc(emp.id)}')">Disable &amp; Reassign</button>`
+                            : `<span style="color:#94a3b8;">—</span>`
+                        }
+                      </td>
+                    </tr>
+                  `;
+                })
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="pms-table-wrap">
+          <div style="padding:12px 16px; border-bottom:1px solid #e2e8f0;">
+            <h3 style="margin:0; font-size:0.98rem;">Persistent Recurrence Templates (${templates.length})</h3>
+          </div>
+          <table class="pms-table">
+            <thead>
+              <tr>
+                <th>Client</th>
+                <th>Recurring Service</th>
+                <th>Frequency</th>
+                <th>Persistent Assignee</th>
+                <th>Next Auto-Run</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${
+                templates.length === 0
+                  ? `<tr><td colspan="5" style="text-align:center; padding:16px; color:#64748b;">No recurring templates registered yet.</td></tr>`
+                  : templates
+                      .map(
+                        (r) => `
+                    <tr>
+                      <td><strong>${esc(r.client_name)}</strong></td>
+                      <td>${esc(r.task_name)}</td>
+                      <td style="text-transform:capitalize; font-weight:700; color:#4338ca;">${esc(r.frequency)}</td>
+                      <td><strong>${esc(r.assignee_name)}</strong></td>
+                      <td style="font-family:monospace;">${esc(r.next_run_date)}</td>
+                    </tr>
+                  `
+                      )
+                      .join('')
+              }
+            </tbody>
+          </table>
+        </div>
+      `;
+    },
+
+    openDisableStaffModal(empId) {
+      const exited = (this.state?.employees || []).find((e) => e.id === empId);
+      const replacements = (this.state?.employees || []).filter((e) => e.is_active && e.id !== empId);
+      const overlay = document.getElementById('pmsOverlayRoot');
+      if (!exited || !overlay) return;
+      overlay.innerHTML = `
+        <div class="admin-modal-overlay active" style="z-index:12000;">
+          <div class="admin-modal" style="max-width:460px; width:95%;">
+            <div class="modal-header">
+              <div>
+                <h3 style="margin:0;">Disable &amp; Reassign Staff</h3>
+                <small style="color:#64748b;">Exited: ${esc(exited.name)}</small>
+              </div>
+              <button type="button" class="modal-close-btn" onclick="FinSyncPMS.closeOverlay()">&times;</button>
+            </div>
+            <form onsubmit="FinSyncPMS.confirmDisableStaff(event, '${esc(exited.id)}')">
+              <div class="form-group-admin">
+                <label class="form-label-admin">Transfer Active Tasks &amp; Recurring Templates To</label>
+                <select id="pmsReplaceEmpId" class="form-input-admin" required>
+                  ${replacements.map((e) => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="form-group-admin">
+                <label class="form-label-admin">Exit Date</label>
+                <input type="date" id="pmsExitDate" class="form-input-admin" value="${new Date().toISOString().slice(0, 10)}" required>
+              </div>
+              <div style="display:flex; justify-content:flex-end; gap:8px;">
+                <button type="button" class="btn-admin btn-admin-outline" onclick="FinSyncPMS.closeOverlay()">Cancel</button>
+                <button type="submit" class="btn-admin" style="background:#dc2626; color:#fff;">Confirm Disable &amp; Transfer</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      `;
+    },
+
+    async confirmDisableStaff(e, exitedEmployeeId) {
+      e.preventDefault();
+      try {
+        await this.api('disable-employee', 'POST', {
+          exitedEmployeeId,
+          replacementEmployeeId: document.getElementById('pmsReplaceEmpId')?.value,
+          exitDate: document.getElementById('pmsExitDate')?.value,
+        });
+        this.closeOverlay();
+        await this.ensureLoaded(true);
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    // ================= 6. 13 ODS WORKFLOW PLAYBOOKS + LOCAL VAULT & WA BOT =================
+    renderVault() {
+      const root = document.getElementById('pmsVaultRoot');
+      if (!root || !this.state) return;
+      const sheets = this.state.odsWorkflows || [];
+      const clients = this.state.clients || [];
+      const selectedClient = clients.find((c) => c.id === this.vault.selectedClientId) || clients[0];
+      const selectedSheet = sheets.find((s) => s.id === this.vault.selectedSheetId) || sheets[0];
+      const waDraft = this.vault.waEdited
+        ? this.vault.waDraft
+        : this.buildWaChecklistDraft({
+            clientName: selectedClient?.name || 'Valued Client',
+            taskName: selectedSheet?.title || 'Compliance Return Filing',
+            sheet: selectedSheet,
+            clientType: this.vault.clientType,
+          });
+
+      root.innerHTML = `
+        <div class="pms-toolbar">
+          <div>
+            <h2 style="margin:0; font-size:1.18rem;">13 ODS Workflow Playbooks, FY Local Vault &amp; WA Bot</h2>
+            <p style="margin:3px 0 0; font-size:0.78rem; color:#64748b;">
+              1,200 rows imported from Work_Flow_Process_and_Questions_updated_on_20_10_2021.ods • Office PC Electron Loopback :49752
+            </p>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:8px;">
+            <a href="../portal/upload.html" target="_blank" class="btn-admin btn-admin-outline" style="text-decoration:none;">Client Upload Desk</a>
+            <a href="${FORM_LINKS.basic}" target="_blank" class="btn-admin btn-admin-outline" style="text-decoration:none;">Basic Details MS Form</a>
+            <a href="${FORM_LINKS.itr}" target="_blank" class="btn-admin btn-admin-outline" style="text-decoration:none;">ITR Checklist MS Form</a>
+          </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(360px, 1fr)); gap:16px;">
+          <div class="admin-card">
+            <h3 style="margin:0 0 8px; font-size:0.98rem;">FY Local HDD Vault Hook (127.0.0.1:49752)</h3>
+            <p style="font-size:0.76rem; color:#64748b; margin-bottom:12px;">
+              Saves working &amp; final documents straight into office HDD: storage/clients/&lt;Client&gt;/FY_&lt;FY&gt;/&lt;01..05&gt;/&lt;Working|Final_Shareable&gt;
+            </p>
+            <form onsubmit="FinSyncPMS.saveToVault(event)" style="display:flex; flex-direction:column; gap:10px;">
+              <input type="text" id="pmsVaultClient" class="form-input-admin" value="${esc(this.vault.clientName)}" placeholder="Client Folder Name">
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                <select id="pmsVaultCat" class="form-input-admin">
+                  <option value="kyc">01_KYC_and_Certificates</option>
+                  <option value="financials">02_Financial_Statements</option>
+                  <option value="gst" selected>03_Tax_Computations_and_Returns</option>
+                  <option value="notices">04_Notices_and_Assessments</option>
+                  <option value="workpapers">05_CA_Employee_Work_Papers</option>
+                </select>
+                <select id="pmsVaultVis" class="form-input-admin">
+                  <option value="working">Working</option>
+                  <option value="final" selected>Final_Shareable</option>
+                </select>
+              </div>
+              <input type="text" id="pmsVaultFile" class="form-input-admin" value="${esc(this.vault.fileName)}">
+              <button type="submit" class="btn-admin btn-admin-primary">Save to Office PC Local Vault</button>
+            </form>
+            ${this.vault.statusMsg ? `<div style="margin-top:10px; font-size:0.78rem; color:#059669; font-weight:700;">${esc(this.vault.statusMsg)}</div>` : ''}
+          </div>
+
+          <div class="admin-card">
+            <h3 style="margin:0 0 8px; font-size:0.98rem;">Single-Host WhatsApp Web QR Composer</h3>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
+              <select class="form-input-admin" onchange="FinSyncPMS.setVaultWaField('selectedClientId', this.value)">
+                ${clients.map((c) => `<option value="${esc(c.id)}" ${c.id === selectedClient?.id ? 'selected' : ''}>${esc(c.name)} (${esc(c.phone || 'No Phone')})</option>`).join('')}
+              </select>
+              <select class="form-input-admin" onchange="FinSyncPMS.setVaultWaField('selectedSheetId', this.value)">
+                ${sheets.map((s) => `<option value="${esc(s.id)}" ${s.id === selectedSheet?.id ? 'selected' : ''}>${esc(s.sheet_name)}</option>`).join('')}
+              </select>
+            </div>
+            <div style="display:flex; gap:6px; margin-bottom:8px;">
+              <button type="button" class="pms-tab-pill ${this.vault.clientType === 'regular' ? 'active' : ''}" onclick="FinSyncPMS.setVaultWaField('clientType', 'regular')">Regular Client</button>
+              <button type="button" class="pms-tab-pill ${this.vault.clientType === 'new' ? 'active' : ''}" onclick="FinSyncPMS.setVaultWaField('clientType', 'new')">New Client (+KYC Form)</button>
+            </div>
+            <textarea id="pmsVaultWaBox" rows="6" class="form-input-admin" style="font-family:monospace; font-size:0.74rem; background:#0f172a; color:#6ee7b7;"
+              oninput="FinSyncPMS.vault.waDraft=this.value; FinSyncPMS.vault.waEdited=true;">${esc(waDraft)}</textarea>
+            <div style="display:flex; gap:8px; margin-top:8px;">
+              <button type="button" class="btn-admin btn-admin-outline" onclick="FinSyncPMS.copyText(document.getElementById('pmsVaultWaBox').value)">Copy</button>
+              <button type="button" class="btn-admin" style="background:#059669; color:#fff;" onclick="FinSyncPMS.queueVaultWa()">Queue via Single-Host Bot</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="admin-card">
+          <h3 style="margin:0 0 10px; font-size:1rem;">Master ODS Workflow Checklists (All 13 Sheets)</h3>
+          <div class="pms-ods-grid">
+            ${sheets
+              .map(
+                (s) => `
+              <div class="pms-box" style="display:flex; flex-direction:column; justify-content:space-between; gap:8px;">
+                <div>
+                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span class="pms-badge pms-badge-dept">Sheet ${s.sheet_index + 1}</span>
+                    <span class="pms-badge">${s.raw_row_count} rows</span>
+                  </div>
+                  <h4 style="margin:6px 0 2px; font-size:0.9rem;">${esc(s.sheet_name)}</h4>
+                  <p style="margin:0; font-size:0.75rem; color:#64748b;">${esc(s.title)}</p>
+                  <div style="margin-top:6px; font-size:0.74rem; font-weight:600; color:#334155;">
+                    ${(s.client_documents_required || []).length} client docs • ${(s.closing_deliverables || []).length} deliverables
+                  </div>
+                </div>
+                <div style="display:flex; gap:6px;">
+                  <button type="button" class="btn-admin btn-admin-outline" style="flex:1; font-size:0.74rem;" onclick="FinSyncPMS.setVaultWaField('selectedSheetId', '${esc(s.id)}')">
+                    Load WA
+                  </button>
+                  <button type="button" class="btn-admin btn-admin-primary" style="flex:1; font-size:0.74rem;" onclick="FinSyncPMS.openPlaybookModal('${esc(s.id)}')">
+                    Inspect Playbook
+                  </button>
+                </div>
+              </div>
+            `
+              )
+              .join('')}
+          </div>
+        </div>
+      `;
+    },
+
+    setVaultWaField(key, val) {
+      this.vault[key] = val;
+      this.vault.waEdited = false;
+      this.renderVault();
+    },
+
+    openPlaybookModal(sheetId) {
+      const sheet = this.getOdsSheet(sheetId, null);
+      const overlay = document.getElementById('pmsOverlayRoot');
+      if (!sheet || !overlay) return;
+      overlay.innerHTML = `
+        <div class="pms-drawer-backdrop" onclick="if(event.target===this) FinSyncPMS.closeOverlay()">
+          <aside class="pms-drawer-panel">
+            <div class="pms-drawer-header">
+              <div>
+                <div style="font-size:0.72rem; color:#38bdf8; font-weight:700;">ODS SHEET ${sheet.sheet_index + 1} • ${sheet.raw_row_count} ROWS</div>
+                <h3 style="margin:2px 0;">${esc(sheet.sheet_name)}</h3>
+                <div style="font-size:0.75rem; color:#cbd5e1;">${esc(sheet.title)}</div>
+              </div>
+              <button type="button" onclick="FinSyncPMS.closeOverlay()" style="background:none; border:none; color:#fff; font-size:1.4rem; cursor:pointer;">&times;</button>
+            </div>
+            <div class="pms-drawer-body">
+              ${(sheet.sections || [])
+                .map(
+                  (sec) => `
+                  <div class="pms-box">
+                    <h4 style="margin:0 0 8px; font-size:0.86rem; color:#0f172a;">${esc(sec.heading || 'Playbook Items')}</h4>
+                    <ul style="margin:0; padding-left:18px; font-size:0.78rem; color:#334155; display:flex; flex-direction:column; gap:4px;">
+                      ${(sec.items || []).map((i) => `<li>${esc(i)}</li>`).join('')}
+                    </ul>
+                  </div>
+                `
+                )
+                .join('')}
+            </div>
+          </aside>
+        </div>
+      `;
+    },
+
+    async saveToVault(e) {
+      e.preventDefault();
+      const clientName = document.getElementById('pmsVaultClient')?.value || 'Client';
+      const category = document.getElementById('pmsVaultCat')?.value || 'gst';
+      const visibility = document.getElementById('pmsVaultVis')?.value || 'final';
+      const fileName = document.getElementById('pmsVaultFile')?.value || 'record.txt';
+      const catMap = {
+        kyc: '01_KYC_and_Certificates',
+        financials: '02_Financial_Statements',
+        gst: '03_Tax_Computations_and_Returns',
+        notices: '04_Notices_and_Assessments',
+        workpapers: '05_CA_Employee_Work_Papers',
+      };
+      const visFolder = visibility === 'working' ? 'Working' : 'Final_Shareable';
+      const text = `CA Kiran K. Shinde & Co. FY Vault Record\nClient: ${clientName}\nCategory: ${catMap[category] || category}\nVisibility: ${visFolder}\nSaved: ${new Date().toISOString()}\n`;
+      const dataBase64 = btoa(unescape(encodeURIComponent(text)));
+
+      try {
+        const res = await fetch('http://127.0.0.1:49752/vault/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            clientName,
+            categoryFolder: catMap[category] || '03_Tax_Computations_and_Returns',
+            visibilityFolder: visFolder,
+            fileName,
+            dataBase64,
+          }),
+        });
+        const out = await res.json();
+        if (out.ok) {
+          this.vault.statusMsg = `Saved to Office PC HDD Vault: ${out.savedPath}`;
+          this.renderVault();
+          return;
+        }
+      } catch {
+        // Fallback: download cleanly if accessed outside office Electron PC
+      }
+
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = fileName;
+      a.click();
+      this.vault.statusMsg = 'Office PC Electron Vault bridge (:49752) not reachable from this browser — downloaded file locally.';
+      this.renderVault();
+    },
+
+    async queueVaultWa() {
+      const clients = this.state?.clients || [];
+      const selectedClient = clients.find((c) => c.id === this.vault.selectedClientId) || clients[0];
+      const msg = document.getElementById('pmsVaultWaBox')?.value || '';
+      const phone = selectedClient?.phone || prompt(`Enter WhatsApp number for ${selectedClient?.name || 'Client'}:`, '');
+      if (!phone || !msg) return;
+      try {
+        const res = await this.api('whatsapp', 'POST', {
+          phone,
+          clientName: selectedClient?.name || 'Client',
+          taskName: this.vault.selectedSheetId,
+          sheetId: this.vault.selectedSheetId,
+          message: msg,
+        });
+        alert(res.hostNote || 'Queued for Office WA Bot!');
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+  };
+
+  window.FinSyncPMS = FinSyncPMS;
+
+  document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('[data-target^="tab-pms-"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        FinSyncPMS.ensureLoaded();
+      });
+    });
+
+    const form = document.getElementById('adminAuthForm');
+    if (form) {
+      form.addEventListener('submit', () => {
+        setTimeout(() => FinSyncPMS.ensureLoaded(true), 1200);
+      });
+    }
+
+    setTimeout(async () => {
+      const token = await FinSyncPMS.getToken().catch(() => null);
+      if (token) FinSyncPMS.ensureLoaded();
+    }, 800);
+  });
+})();

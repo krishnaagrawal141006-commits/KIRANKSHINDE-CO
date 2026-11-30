@@ -1,0 +1,742 @@
+const crypto = require('node:crypto');
+
+let nodemailer = null;
+try {
+  nodemailer = require('nodemailer');
+} catch {
+  nodemailer = null;
+}
+
+function getEnvConfig() {
+  return {
+    url: process.env.SUPABASE_URL || '',
+    serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+    anonKey: process.env.SUPABASE_ANON_KEY || '',
+    admins: String(process.env.SUPABASE_ADMIN_EMAILS || 'info@cakiran.co.in,kirankshinde@cakiran.co.in')
+      .split(',')
+      .map((x) => x.trim().toLowerCase())
+      .filter(Boolean),
+    cronSecret: process.env.CRON_SECRET || '',
+    mailbox: process.env.COMMON_MAILBOX_EMAIL || process.env.SMTP_USER || 'info@cakiran.co.in',
+  };
+}
+
+function parseBody(req) {
+  if (!req.body) return {};
+  if (typeof req.body === 'string') {
+    try {
+      return JSON.parse(req.body || '{}');
+    } catch {
+      return {};
+    }
+  }
+  return req.body;
+}
+
+async function sbRest(cfg, path, options = {}) {
+  const { method = 'GET', body, prefer } = options;
+  const headers = {
+    apikey: cfg.serviceKey,
+    Authorization: `Bearer ${cfg.serviceKey}`,
+  };
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (prefer) {
+    headers.Prefer = prefer;
+  }
+  const res = await fetch(`${cfg.url}/rest/v1/${path}`, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    const msg = (data && (data.message || data.error || data.hint)) || `Supabase error (${res.status})`;
+    throw new Error(msg);
+  }
+  return data;
+}
+
+async function sbRpc(cfg, fnName, args) {
+  return sbRest(cfg, `rpc/${fnName}`, {
+    method: 'POST',
+    body: args || {},
+  });
+}
+
+async function resolveActor(req, cfg) {
+  const auth = req.headers.authorization || '';
+  if (!auth.startsWith('Bearer ')) return { authenticated: false, isAdmin: false, userId: null, email: '', role: 'guest' };
+  const token = auth.slice(7).trim();
+  const check = await fetch(`${cfg.url}/auth/v1/user`, {
+    headers: { apikey: cfg.anonKey, Authorization: `Bearer ${token}` },
+  });
+  if (!check.ok) return { authenticated: false, isAdmin: false, userId: null, email: '', role: 'guest' };
+  const user = await check.json();
+  const email = String(user.email || '').toLowerCase();
+  let dbRole = String(user.user_metadata?.role || 'employee').toLowerCase();
+
+  try {
+    const empRows = await sbRest(
+      cfg,
+      `employees?select=role,is_active&auth_user_id=eq.${encodeURIComponent(user.id)}&limit=1`
+    );
+    if (Array.isArray(empRows) && empRows[0]?.role) {
+      dbRole = String(empRows[0].role).toLowerCase();
+    }
+  } catch {
+    // Fallback cleanly to metadata / admin allowlist
+  }
+
+  const isAdmin =
+    cfg.admins.includes(email) || ['admin', 'partner', 'ca', 'superadmin'].includes(dbRole);
+  return {
+    authenticated: true,
+    isAdmin,
+    userId: user.id,
+    email,
+    role: isAdmin ? 'admin' : dbRole || 'employee',
+  };
+}
+
+function round2(n) {
+  return Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+}
+
+function getIndianFyCode(date = new Date()) {
+  const m = date.getMonth() + 1;
+  const y = date.getFullYear();
+  const start = m >= 4 ? y : y - 1;
+  const end = start + 1;
+  return `${String(start).slice(-2)}-${String(end).slice(-2)}`;
+}
+
+function computeNextRunDate(currentIso, frequency) {
+  const d = new Date(`${currentIso}T00:00:00Z`);
+  if (frequency === 'monthly') d.setUTCMonth(d.getUTCMonth() + 1);
+  else if (frequency === 'quarterly') d.setUTCMonth(d.getUTCMonth() + 3);
+  else d.setUTCFullYear(d.getUTCFullYear() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+function formatPeriodLabel(dateIso, frequency) {
+  const d = new Date(`${dateIso}T00:00:00Z`);
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  if (frequency === 'monthly') {
+    return `${months[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+  }
+  const fy = getIndianFyCode(d);
+  if (frequency === 'quarterly') {
+    const m = d.getUTCMonth() + 1;
+    const q = m >= 4 && m <= 6 ? 'Q1' : m >= 7 && m <= 9 ? 'Q2' : m >= 10 && m <= 12 ? 'Q3' : 'Q4';
+    return `${q} FY${fy}`;
+  }
+  return `FY ${fy}`;
+}
+
+const VALID_STATUS_MAP = {
+  'on board': 'On Board',
+  todo: 'On Board',
+  pending: 'Pending',
+  'in process': 'In Process',
+  'in-progress': 'In Process',
+  'pending with employee': 'Pending with Employee',
+  rechecking: 'Rechecking',
+  'in-review': 'Rechecking',
+  'pending from client': 'Pending from Client',
+  'pending from department': 'Pending from Department',
+  'pending for approval': 'Pending for Approval',
+  completed: 'Completed',
+};
+
+function mapStatus(raw) {
+  const key = String(raw || '').trim().toLowerCase();
+  return VALID_STATUS_MAP[key] || 'On Board';
+}
+
+function computeInvoiceTotals(lineItems, entity, gstMode) {
+  const subtotal = round2(
+    (lineItems || []).reduce((acc, item) => acc + Number(item.fee || 0) * Number(item.quantity || 1), 0)
+  );
+  if (!entity?.gst_enabled || gstMode === 'none') {
+    return { gstMode: 'none', subtotal, cgst: 0, sgst: 0, igst: 0, total: subtotal };
+  }
+  if (gstMode === 'igst') {
+    const igst = round2(subtotal * 0.18);
+    return { gstMode: 'igst', subtotal, cgst: 0, sgst: 0, igst, total: round2(subtotal + igst) };
+  }
+  const cgst = round2(subtotal * 0.09);
+  const sgst = round2(subtotal * 0.09);
+  return { gstMode: 'cgst_sgst', subtotal, cgst, sgst, igst: 0, total: round2(subtotal + cgst + sgst) };
+}
+
+function buildCalendarSyncPayload(taskTitle, clientName, dueDateIso, remark) {
+  const cleanDate = String(dueDateIso || '').replace(/-/g, '');
+  const d = new Date(`${dueDateIso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  const nextClean = d.toISOString().slice(0, 10).replace(/-/g, '');
+  const summary = `[CA Follow-Up] ${clientName} — ${taskTitle}`;
+  const details = `${remark || 'Compliance follow-up scheduled via FinSync OS'}\nManaged by Kiran K. Shinde & Co.`;
+  const deepLinkUrl =
+    `https://calendar.google.com/calendar/render?action=TEMPLATE` +
+    `&text=${encodeURIComponent(summary)}` +
+    `&dates=${cleanDate}/${nextClean}` +
+    `&details=${encodeURIComponent(details)}`;
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+  const icsContent = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Kiran K. Shinde & Co.//FinSync OS//EN',
+    'BEGIN:VEVENT',
+    `UID:finsync-${Date.now()}@cakiran.co.in`,
+    `DTSTAMP:${stamp}`,
+    `DTSTART;VALUE=DATE:${cleanDate}`,
+    `DTEND;VALUE=DATE:${nextClean}`,
+    `SUMMARY:${summary.replace(/\r?\n/g, ' ')}`,
+    `DESCRIPTION:${details.replace(/\r?\n/g, '\\n')}`,
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+  return { mode: 'ics_fallback', eventId: `ics-${cleanDate}`, deepLinkUrl, icsContent };
+}
+
+function hashOtp(otp) {
+  const salt = crypto.randomBytes(8).toString('hex');
+  const digest = crypto.createHash('sha256').update(`${salt}:${otp}`).digest('hex');
+  return `${salt}:${digest}`;
+}
+
+function verifyOtp(otp, storedHash) {
+  const [salt, digest] = String(storedHash || '').split(':');
+  if (!salt || !digest) return false;
+  const candidate = crypto.createHash('sha256').update(`${salt}:${otp}`).digest('hex');
+  return crypto.timingSafeEqual(Buffer.from(digest, 'hex'), Buffer.from(candidate, 'hex'));
+}
+
+async function sendOtpEmail(cfg, toEmail, otp, invoiceId, action) {
+  const smtpPass = process.env.SMTP_PASS || '';
+  const smtpUser = process.env.SMTP_USER || cfg.mailbox;
+  const smtpHost = process.env.SMTP_HOST || 'smtp.zoho.in';
+  const smtpPort = Number(process.env.SMTP_PORT || 465);
+  const smtpSecure = String(process.env.SMTP_SECURE || 'true') === 'true';
+  const smtpFrom = process.env.SMTP_FROM || `"Kiran K. Shinde & Co." <${cfg.mailbox}>`;
+
+  if (!nodemailer || !smtpPass || smtpPass.includes('your_zoho_app_password')) {
+    return { sent: false, deliveryMode: 'smtp_unconfigured' };
+  }
+
+  const transporter = nodemailer.createTransport({
+    host: smtpHost,
+    port: smtpPort,
+    secure: smtpSecure,
+    auth: { user: smtpUser, pass: smtpPass },
+  });
+
+  await transporter.sendMail({
+    from: smtpFrom,
+    to: toEmail,
+    subject: `[FinSync OS OTP] ${otp} — Confirm ${action} (${invoiceId})`,
+    text: `Your 6-digit verification OTP to confirm '${action}' for invoice ${invoiceId} is: ${otp}. Valid for 10 minutes.`,
+    html: `<div style="font-family:sans-serif;padding:16px"><h3>FinSync OS Settlement Verification</h3><p>Invoice: <strong>${invoiceId}</strong></p><p>Action: <strong>${action}</strong></p><p style="font-size:24px;letter-spacing:4px;font-weight:bold;color:#1d4ed8">${otp}</p><p>Valid for 10 minutes via ${cfg.mailbox}.</p></div>`,
+  });
+
+  return { sent: true, deliveryMode: 'smtp' };
+}
+
+async function handleBootstrap(cfg, actor) {
+  const [tasksMaster, odsWorkflows, billingEntities, employees, clients, clientTasksRaw, recurrenceRaw, taskLogsRaw, invoicesRaw] =
+    await Promise.all([
+      sbRest(cfg, 'tasks_master?select=*&order=id.asc'),
+      sbRest(cfg, 'ods_workflow_templates?select=*&order=sheet_index.asc').catch(() => []),
+      sbRest(cfg, 'billing_entities?select=*&order=default.desc'),
+      sbRest(cfg, 'employees?select=*&order=name.asc'),
+      sbRest(cfg, 'clients?select=*&order=name.asc'),
+      sbRest(cfg, 'client_tasks?select=*&order=created_at.desc'),
+      sbRest(cfg, 'recurrence_templates?select=*&order=next_run_date.asc'),
+      sbRest(cfg, 'task_logs?select=*&order=created_at.desc'),
+      sbRest(cfg, 'invoices?select=*&order=created_at.desc'),
+    ]);
+
+  const taskMap = new Map((tasksMaster || []).map((t) => [t.id, t]));
+  const normalizedEmployees = (employees || []).map((e) => ({
+    ...e,
+    is_active: e.is_active ?? e.status !== 'Exited',
+  }));
+  const empMap = new Map(normalizedEmployees.map((e) => [e.id, e]));
+  const clientMap = new Map((clients || []).map((c) => [c.id, c]));
+  const beMap = new Map((billingEntities || []).map((b) => [b.id, b]));
+
+  const clientTasks = (clientTasksRaw || []).map((row) => {
+    const tm = taskMap.get(row.task_master_id);
+    const cl = clientMap.get(row.client_id);
+    const emp = row.assignee_id ? empMap.get(row.assignee_id) : undefined;
+    return {
+      id: row.id,
+      client_id: row.client_id,
+      client_name: cl?.name || row.client_id,
+      client_phone: cl?.phone || null,
+      client_email: cl?.email || null,
+      client_gstin: cl?.gstin || null,
+      client_state_code: cl?.state_code || '27',
+      task_master_id: row.task_master_id,
+      task_name: tm?.name || `Task #${row.task_master_id}`,
+      department_id: tm?.department_id || 0,
+      department_name: tm?.department_name || 'General',
+      hsn_sac: tm?.hsn_sac || '998232',
+      udin_required: Boolean(tm?.udin_required),
+      is_recurring: Boolean(tm?.is_recurring),
+      frequency: tm?.frequency || null,
+      is_legacy_tax: Boolean(tm?.is_legacy_tax),
+      ods_workflow_id: tm?.ods_workflow_id || null,
+      sop_steps: Array.isArray(tm?.sop_steps) ? tm.sop_steps : [],
+      assignee_id: row.assignee_id || null,
+      assignee_name: emp?.name || 'Unassigned',
+      assignee_email: emp?.work_email || null,
+      status: mapStatus(row.status),
+      due_date: row.due_date || null,
+      period_label: row.period_label || null,
+      billing_status: row.billing_status || 'unbilled',
+      time_spent_minutes: Number(row.time_spent_minutes || 0),
+      latest_remark: row.latest_remark || null,
+      recurrence_template_id: row.recurrence_template_id || null,
+      udin_number: row.udin_number || null,
+      gcal_event_id: row.gcal_event_id || null,
+      completed_at: row.completed_at || null,
+      updated_at: row.updated_at || null,
+    };
+  });
+
+  const logsByTaskId = {};
+  for (const log of taskLogsRaw || []) {
+    logsByTaskId[log.client_task_id] = logsByTaskId[log.client_task_id] || [];
+    logsByTaskId[log.client_task_id].push(log);
+  }
+
+  const recurrenceTemplates = (recurrenceRaw || []).map((r) => ({
+    id: r.id,
+    client_id: r.client_id,
+    client_name: clientMap.get(r.client_id)?.name || r.client_id,
+    task_master_id: r.task_master_id,
+    task_name: taskMap.get(r.task_master_id)?.name || `Task #${r.task_master_id}`,
+    assignee_id: r.assignee_id || null,
+    assignee_name: r.assignee_id ? empMap.get(r.assignee_id)?.name || 'Unassigned' : 'Unassigned',
+    frequency: r.frequency,
+    next_run_date: r.next_run_date,
+    last_generated_period: r.last_generated_period || null,
+    is_active: Boolean(r.is_active),
+  }));
+
+  const invoices = (invoicesRaw || []).map((inv) => {
+    const be = inv.billing_entity_id ? beMap.get(inv.billing_entity_id) : undefined;
+    return {
+      ...inv,
+      invoice_number: inv.invoice_number || inv.id,
+      invoice_type: inv.invoice_type || 'final',
+      billing_entity_id: inv.billing_entity_id || 'kks_gst',
+      billing_entity_name: be?.name || 'Kiran K. Shinde & Co.',
+      billing_entity_prefix: be?.prefix || 'KKS',
+      task_ids: Array.isArray(inv.task_ids) ? inv.task_ids : [],
+      line_items: Array.isArray(inv.line_items) ? inv.line_items : [],
+      gst_mode: inv.gst_mode || 'cgst_sgst',
+      subtotal: Number(inv.subtotal ?? inv.amount ?? 0),
+      cgst: Number(inv.cgst || 0),
+      sgst: Number(inv.sgst || 0),
+      igst: Number(inv.igst || 0),
+      total: Number(inv.total ?? inv.amount ?? 0),
+      settlement_status: inv.settlement_status || (inv.status === 'Paid' ? 'settled' : 'unpaid'),
+    };
+  });
+
+  return {
+    mode: 'supabase_live',
+    actor,
+    tasksMaster: tasksMaster || [],
+    odsWorkflows: odsWorkflows || [],
+    billingEntities: billingEntities || [],
+    employees: normalizedEmployees,
+    clients: clients || [],
+    clientTasks,
+    recurrenceTemplates,
+    logsByTaskId,
+    invoices,
+  };
+}
+
+module.exports = async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  const cfg = getEnvConfig();
+  if (!cfg.url || !cfg.serviceKey || !cfg.anonKey) {
+    return res.status(500).json({ error: 'Supabase server configuration incomplete' });
+  }
+
+  const body = parseBody(req);
+  const action = String(req.query.action || body.action || 'bootstrap').trim();
+
+  if (action === 'recurring') {
+    const authHeader = req.headers.authorization || '';
+    const isCron = Boolean(cfg.cronSecret && authHeader === `Bearer ${cfg.cronSecret}`);
+    if (!isCron) {
+      const actor = await resolveActor(req, cfg);
+      if (!actor.authenticated || !actor.isAdmin) {
+        return res.status(401).json({ error: 'Unauthorized recurring trigger' });
+      }
+    }
+    try {
+      const asOf = String(req.query.asOf || body.asOf || new Date().toISOString().slice(0, 10));
+      const data = await sbRpc(cfg, 'generate_due_recurring_tasks', { p_as_of: asOf });
+      return res.status(200).json(data || { asOf, createdCount: 0, createdIds: [] });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  }
+
+  const actor = await resolveActor(req, cfg);
+  if (!actor.authenticated) {
+    return res.status(401).json({ error: 'Main Admin login required' });
+  }
+
+  try {
+    if (action === 'bootstrap' && req.method === 'GET') {
+      const payload = await handleBootstrap(cfg, actor);
+      return res.status(200).json(payload);
+    }
+
+    if (action === 'create-task' && req.method === 'POST') {
+      const clientId = String(body.clientId || '').trim();
+      const taskMasterId = Number(body.taskMasterId);
+      const assigneeId = body.assigneeId ? String(body.assigneeId) : null;
+      const dueDate = String(body.dueDate || new Date().toISOString().slice(0, 10));
+      const makeRecurring = Boolean(body.makeRecurring);
+      const frequency = body.frequency ? String(body.frequency) : null;
+      if (!clientId || !taskMasterId) {
+        return res.status(400).json({ error: 'clientId and taskMasterId are required' });
+      }
+
+      let templateId = null;
+      if (makeRecurring && frequency) {
+        const upserted = await sbRest(cfg, 'recurrence_templates?on_conflict=client_id,task_master_id,frequency', {
+          method: 'POST',
+          prefer: 'return=representation,resolution=merge-duplicates',
+          body: {
+            client_id: clientId,
+            task_master_id: taskMasterId,
+            assignee_id: assigneeId,
+            frequency,
+            next_run_date: computeNextRunDate(dueDate, frequency),
+            is_active: true,
+          },
+        });
+        templateId = Array.isArray(upserted) && upserted[0] ? upserted[0].id : null;
+      }
+
+      const periodLabel = frequency ? formatPeriodLabel(dueDate, frequency) : null;
+      const inserted = await sbRest(cfg, 'client_tasks', {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: {
+          client_id: clientId,
+          task_master_id: taskMasterId,
+          assignee_id: assigneeId,
+          status: 'On Board',
+          due_date: dueDate,
+          period_label: periodLabel,
+          billing_status: 'unbilled',
+          recurrence_template_id: templateId,
+          latest_remark: 'Engagement created on FinSync board.',
+        },
+      });
+      return res.status(201).json({ task: Array.isArray(inserted) ? inserted[0] : inserted });
+    }
+
+    if (action === 'update-progress' && req.method === 'POST') {
+      const clientTaskId = String(body.clientTaskId || '');
+      const status = String(body.status || '');
+      const mins = Number(body.timeSpentMinutes || 0);
+      const remark = String(body.remark || '').trim();
+      if (!clientTaskId || !status || !Number.isFinite(mins) || mins <= 0 || !remark) {
+        return res.status(400).json({ error: 'Status, positive time spent (mins), and remark are required' });
+      }
+      const task = await sbRpc(cfg, 'log_client_task_progress', {
+        p_client_task_id: clientTaskId,
+        p_user_id: actor.userId,
+        p_status: status,
+        p_time_spent_minutes: Math.round(mins),
+        p_remark: remark,
+      });
+      return res.status(200).json({ task });
+    }
+
+    if (action === 'reassign' && req.method === 'POST') {
+      if (!body.clientTaskId) return res.status(400).json({ error: 'clientTaskId required' });
+      const task = await sbRpc(cfg, 'reassign_client_task', {
+        p_client_task_id: String(body.clientTaskId),
+        p_new_assignee_id: body.newAssigneeId ? String(body.newAssigneeId) : null,
+      });
+      return res.status(200).json({ task });
+    }
+
+    if (action === 'sop' && req.method === 'PATCH') {
+      if (!actor.isAdmin) {
+        return res.status(403).json({ error: 'Only Admin can edit Process SOP steps' });
+      }
+      const taskMasterId = Number(body.taskMasterId);
+      if (!taskMasterId || !Array.isArray(body.sopSteps)) {
+        return res.status(400).json({ error: 'taskMasterId and sopSteps array required' });
+      }
+      const normalized = body.sopSteps
+        .map((s, idx) => ({ order: idx + 1, step: String(s.step || '').trim() }))
+        .filter((s) => s.step);
+      const updated = await sbRest(cfg, `tasks_master?id=eq.${taskMasterId}`, {
+        method: 'PATCH',
+        prefer: 'return=representation',
+        body: { sop_steps: normalized },
+      });
+      return res.status(200).json({ taskMaster: Array.isArray(updated) ? updated[0] : updated });
+    }
+
+    if (action === 'followup' && req.method === 'POST') {
+      const clientTaskId = String(body.clientTaskId || '');
+      const dueDate = String(body.dueDate || '');
+      if (!clientTaskId || !dueDate) {
+        return res.status(400).json({ error: 'clientTaskId and dueDate required' });
+      }
+      const rows = await sbRest(
+        cfg,
+        `client_tasks?select=id,client_id,task_master_id,latest_remark&id=eq.${encodeURIComponent(clientTaskId)}&limit=1`
+      );
+      const row = Array.isArray(rows) ? rows[0] : null;
+      if (!row) return res.status(404).json({ error: 'Task not found' });
+
+      const [clients, masters] = await Promise.all([
+        sbRest(cfg, `clients?select=name&id=eq.${encodeURIComponent(row.client_id)}&limit=1`),
+        sbRest(cfg, `tasks_master?select=name&id=eq.${row.task_master_id}&limit=1`),
+      ]);
+      const clientName = clients?.[0]?.name || row.client_id;
+      const taskTitle = masters?.[0]?.name || `Task #${row.task_master_id}`;
+      const cal = buildCalendarSyncPayload(taskTitle, clientName, dueDate, row.latest_remark);
+
+      await sbRest(cfg, `client_tasks?id=eq.${encodeURIComponent(clientTaskId)}`, {
+        method: 'PATCH',
+        body: { due_date: dueDate, gcal_event_id: cal.eventId },
+      });
+      return res.status(200).json(cal);
+    }
+
+    if (action === 'disable-employee' && req.method === 'POST') {
+      if (!actor.isAdmin) return res.status(403).json({ error: 'Only Admin can disable staff' });
+      const { exitedEmployeeId, replacementEmployeeId, exitDate } = body;
+      if (!exitedEmployeeId || !replacementEmployeeId || exitedEmployeeId === replacementEmployeeId) {
+        return res.status(400).json({ error: 'Valid exited and different replacement employee IDs required' });
+      }
+      const resData = await sbRpc(cfg, 'disable_employee_and_reassign', {
+        p_exited_employee_id: String(exitedEmployeeId),
+        p_replacement_employee_id: String(replacementEmployeeId),
+        p_exit_date: String(exitDate || new Date().toISOString().slice(0, 10)),
+      });
+      return res.status(200).json(resData);
+    }
+
+    if (action === 'create-invoice' && req.method === 'POST') {
+      if (!actor.isAdmin) return res.status(403).json({ error: 'Only Admin can issue invoices' });
+      const { invoiceType, billingEntityId, clientId, lineItems, gstMode, dueDate, convertFromProformaId, pushToTally } = body;
+      if (!invoiceType || !billingEntityId || !clientId || !Array.isArray(lineItems) || !lineItems.length) {
+        return res.status(400).json({ error: 'invoiceType, billingEntityId, clientId, and lineItems are required' });
+      }
+      const [entities, clients] = await Promise.all([
+        sbRest(cfg, `billing_entities?select=*&id=eq.${encodeURIComponent(billingEntityId)}&limit=1`),
+        sbRest(cfg, `clients?select=*&id=eq.${encodeURIComponent(clientId)}&limit=1`),
+      ]);
+      const entity = entities?.[0];
+      const client = clients?.[0];
+      if (!entity || !client) return res.status(404).json({ error: 'Billing entity or client not found' });
+
+      const totals = computeInvoiceTotals(lineItems, entity, gstMode || 'cgst_sgst');
+      const fyCode = getIndianFyCode();
+      const invoiceNumber = await sbRpc(cfg, 'next_invoice_number', {
+        p_billing_entity_id: entity.id,
+        p_invoice_type: invoiceType,
+        p_fy_code: fyCode,
+      });
+
+      const taskIds = lineItems.map((i) => i.client_task_id).filter(Boolean);
+      const serviceSummary = lineItems.map((i) => `${i.description} (SAC ${i.hsn_sac || '998232'})`).join('; ');
+
+      const inserted = await sbRest(cfg, 'invoices', {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: {
+          id: invoiceNumber,
+          invoice_number: invoiceNumber,
+          invoice_type: invoiceType,
+          billing_entity_id: entity.id,
+          client_id: client.id,
+          client_name: client.name,
+          service: serviceSummary,
+          amount: totals.total,
+          status: invoiceType === 'proforma' ? 'Proforma' : 'Pending',
+          due_date: dueDate || new Date().toISOString().slice(0, 10),
+          task_ids: taskIds,
+          line_items: lineItems,
+          gst_mode: totals.gstMode,
+          subtotal: totals.subtotal,
+          cgst: totals.cgst,
+          sgst: totals.sgst,
+          igst: totals.igst,
+          total: totals.total,
+          settlement_status: 'unpaid',
+          parent_proforma_id: convertFromProformaId || null,
+        },
+      });
+
+      if (taskIds.length > 0) {
+        const encodedIds = taskIds.map((id) => encodeURIComponent(String(id))).join(',');
+        await sbRest(cfg, `client_tasks?id=in.(${encodedIds})`, {
+          method: 'PATCH',
+          body: { billing_status: invoiceType === 'final' ? 'billed' : 'proforma' },
+        });
+      }
+
+      if (convertFromProformaId) {
+        await sbRest(cfg, `invoices?id=eq.${encodeURIComponent(convertFromProformaId)}`, {
+          method: 'PATCH',
+          body: { status: 'Converted to Final' },
+        });
+      }
+
+      if (invoiceType === 'final' && pushToTally) {
+        await sbRest(cfg, 'tally_sync_queue', {
+          method: 'POST',
+          body: {
+            source_type: 'invoice',
+            source_id: invoiceNumber,
+            client_name: client.name,
+            voucher_type: 'Sales',
+            amount: totals.total,
+            date: new Date().toISOString().slice(0, 10),
+            narration: `${entity.name}: ${serviceSummary}`,
+            sales_ledger: 'Professional Fees Account',
+            party_ledger: client.name,
+            status: 'PENDING',
+          },
+        });
+      }
+
+      return res.status(201).json({ invoice: Array.isArray(inserted) ? inserted[0] : inserted });
+    }
+
+    if (action === 'otp-request' && req.method === 'POST') {
+      if (!actor.isAdmin) return res.status(403).json({ error: 'Only Admin can verify settlements' });
+      const { invoiceId, action: purpose } = body;
+      if (!invoiceId || !['mark_settled', 'unmark', 'edit_payment'].includes(purpose)) {
+        return res.status(400).json({ error: 'Valid invoiceId and action required' });
+      }
+      const otp = String(crypto.randomInt(100000, 999999));
+      const otpHash = hashOtp(otp);
+      const expiresAtIso = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+      const inserted = await sbRest(cfg, 'otp_verifications', {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: {
+          purpose,
+          target_id: String(invoiceId),
+          target_email: cfg.mailbox,
+          otp_hash: otpHash,
+          expires_at: expiresAtIso,
+          created_by: actor.userId,
+        },
+      });
+      const mailRes = await sendOtpEmail(cfg, cfg.mailbox, otp, invoiceId, purpose);
+      const ch = Array.isArray(inserted) ? inserted[0] : inserted;
+      return res.status(200).json({
+        challengeId: ch.id,
+        targetEmail: cfg.mailbox,
+        deliveryMode: mailRes.deliveryMode,
+        sent: mailRes.sent,
+      });
+    }
+
+    if (action === 'otp-verify' && req.method === 'POST') {
+      if (!actor.isAdmin) return res.status(403).json({ error: 'Only Admin can confirm settlement' });
+      const { challengeId, otpCode, invoiceId, action: purpose, paymentMode, paymentReference } = body;
+      const rows = await sbRest(
+        cfg,
+        `otp_verifications?select=*&id=eq.${encodeURIComponent(challengeId)}&limit=1`
+      );
+      const ch = rows?.[0];
+      if (!ch || ch.target_id !== invoiceId || ch.purpose !== purpose) {
+        return res.status(400).json({ error: 'Invalid OTP challenge' });
+      }
+      if (ch.consumed_at || new Date(ch.expires_at).getTime() < Date.now()) {
+        return res.status(400).json({ error: 'OTP expired or already used' });
+      }
+      if (!verifyOtp(String(otpCode || ''), ch.otp_hash)) {
+        return res.status(400).json({ error: 'Incorrect 6-digit Email OTP' });
+      }
+
+      await sbRest(cfg, `otp_verifications?id=eq.${encodeURIComponent(ch.id)}`, {
+        method: 'PATCH',
+        body: { consumed_at: new Date().toISOString() },
+      });
+
+      const patch =
+        purpose === 'unmark'
+          ? { settlement_status: 'unpaid', status: 'Pending', settled_at: null, otp_verified: true }
+          : {
+              settlement_status: 'settled',
+              status: 'Paid',
+              settled_at: new Date().toISOString(),
+              payment_mode: paymentMode || 'UPI / NEFT',
+              payment_reference: paymentReference || '',
+              otp_verified: true,
+            };
+
+      const invRows = await sbRest(cfg, `invoices?id=eq.${encodeURIComponent(invoiceId)}`, {
+        method: 'PATCH',
+        prefer: 'return=representation',
+        body: patch,
+      });
+      return res.status(200).json({ invoice: invRows?.[0] || patch });
+    }
+
+    if (action === 'whatsapp' && req.method === 'POST') {
+      const phone = String(body.phone || '').replace(/\D/g, '');
+      const message = String(body.message || '').trim();
+      const clientName = String(body.clientName || 'Client').trim();
+      if (!phone || !message) {
+        return res.status(400).json({ error: 'Phone number and WhatsApp message are required' });
+      }
+      const queued = await sbRest(cfg, 'tally_sync_queue', {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: {
+          source_type: 'whatsapp',
+          source_id: `WA-ODS-${Date.now()}`,
+          client_name: clientName,
+          voucher_type: 'WhatsApp',
+          amount: 0,
+          date: new Date().toISOString().slice(0, 10),
+          narration: message,
+          sales_ledger: JSON.stringify({
+            service: body.taskName || 'Compliance Checklist',
+            attachPdf: false,
+            sheetId: body.sheetId || '',
+          }),
+          party_ledger: phone,
+          status: 'WA_PENDING',
+          error_message: null,
+        },
+      });
+      return res.status(201).json({
+        ok: true,
+        queuedToHost: true,
+        queued: queued?.[0] || null,
+        hostNote: `Queued in tally_sync_queue for Office PC WhatsApp QR Bot (${phone}).`,
+      });
+    }
+
+    return res.status(400).json({ error: `Unsupported action or method: ${action}` });
+  } catch (err) {
+    return res.status(400).json({ error: err.message || 'PMS API request failed' });
+  }
+};

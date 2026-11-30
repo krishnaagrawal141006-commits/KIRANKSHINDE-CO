@@ -17,7 +17,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 
-  <link rel="stylesheet" href="admin.css?v=tally_v2">
+  <link rel="stylesheet" href="admin.css?v=pms_v1">
 </head>
 <body>
 
@@ -41,6 +41,30 @@
     </div>
 
     <div class="sidebar-menu">
+      <span class="menu-label" style="color: #fbbf24;">FinSync PMS &amp; SOP OS</span>
+      <button class="nav-tab-btn" data-target="tab-pms-board">
+        <i class="fa-solid fa-diagram-project" style="color: #fbbf24;"></i>
+        <span>FinSync Tasks &amp; SOP</span>
+        <span class="nav-counter" id="pmsTaskCounterBadge" style="background: #2563eb;">PMS</span>
+      </button>
+
+      <button class="nav-tab-btn" data-target="tab-pms-billing">
+        <i class="fa-solid fa-indian-rupee-sign" style="color: #10b981;"></i>
+        <span>Ready to Bill &amp; GST</span>
+        <span class="nav-counter" id="pmsReadyBillBadge" style="background: #059669;">0</span>
+      </button>
+
+      <button class="nav-tab-btn" data-target="tab-pms-team">
+        <i class="fa-solid fa-user-shield" style="color: #8b5cf6;"></i>
+        <span>Team Exit &amp; Recurring</span>
+      </button>
+
+      <button class="nav-tab-btn" data-target="tab-pms-vault">
+        <i class="fa-solid fa-book-open" style="color: #38bdf8;"></i>
+        <span>13 ODS Playbooks &amp; Vault</span>
+        <span class="nav-counter" style="background: #0284c7;">13 Sheets</span>
+      </button>
+
       <span class="menu-label">Practice Control</span>
       <button class="nav-tab-btn active" data-target="tab-dashboard">
         <i class="fa-solid fa-chart-pie"></i>
@@ -967,6 +991,31 @@
       </section>
 
       <section class="tab-content" id="tab-team-edit"><div class="section-header-admin"><div><h2>Our Team — Edit</h2><p>Public Team page profiles manage करें.</p></div><button class="btn-admin btn-admin-primary" type="button" onclick="AdminCRM.addTeamProfile()">+ New profile</button></div><div id="teamEditList"></div></section>
+
+      <!-- ================= FINSYNC PMS & SOP OS WORKSPACES ================= -->
+      <section class="tab-content" id="tab-pms-board">
+        <div id="pmsBoardRoot" class="pms-mount-root">
+          <div class="admin-card">Loading FinSync PMS Board (153 Master Tasks &amp; 498 SOP Steps)...</div>
+        </div>
+      </section>
+
+      <section class="tab-content" id="tab-pms-billing">
+        <div id="pmsBillingRoot" class="pms-mount-root">
+          <div class="admin-card">Loading Ready-to-Bill &amp; 3-Entity GST Billing...</div>
+        </div>
+      </section>
+
+      <section class="tab-content" id="tab-pms-team">
+        <div id="pmsTeamRoot" class="pms-mount-root">
+          <div class="admin-card">Loading Team Exit Policy &amp; Recurrence Templates...</div>
+        </div>
+      </section>
+
+      <section class="tab-content" id="tab-pms-vault">
+        <div id="pmsVaultRoot" class="pms-mount-root">
+          <div class="admin-card">Loading 13 ODS Workflow Playbooks &amp; FY Vault Connector...</div>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -1398,6 +1447,8 @@
     </div>
   </div>
 
+  <div id="pmsOverlayRoot"></div>
+
   <script src="../team-data.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../supabase-config.js"></script>
@@ -1407,6 +1458,7 @@
   <script src="bank-converter-web.js?v=v6"></script>
   <script src="gst-reconciliation.js?v=v1"></script>
   <script src="admin.js?v=tally_v15"></script>
+  <script src="finsync-pms.js?v=1"></script>
 </body>
 </html>
 

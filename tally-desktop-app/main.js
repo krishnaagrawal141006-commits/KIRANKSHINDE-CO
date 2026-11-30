@@ -692,6 +692,15 @@ let localVaultServer = null;
 function startLocalVaultBridgeServer() {
   if (localVaultServer) return;
   localVaultServer = http.createServer((req, res) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Private-Network', 'true');
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
     if (req.method === 'POST' && req.url === '/vault/save') {
       let body = '';
       let size = 0;

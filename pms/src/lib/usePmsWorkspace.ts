@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import type { PmsBootstrapPayload } from '@/lib/pms-repository';
+import { createPmsBrowserClient } from '@/lib/supabase/client';
 import type {
   ClientTaskItem,
   GstMode,
@@ -12,10 +13,35 @@ import type {
   TaskStatus,
 } from '@/types/pms';
 
+export interface PmsAuthContextState {
+  requiresLogin: boolean;
+  email: string | null;
+  isAdmin: boolean;
+  signingIn: boolean;
+  signInError: string | null;
+  signIn: (email: string, password: string) => Promise<boolean>;
+  signOut: () => Promise<void>;
+}
+
+async function getAuthHeaders(extra?: Record<string, string>): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { ...(extra || {}) };
+  try {
+    const sb = createPmsBrowserClient();
+    const { data } = await sb.auth.getSession();
+    if (data.session?.access_token) {
+      headers.Authorization = `Bearer ${data.session.access_token}`;
+    }
+  } catch {
+    // Allow unauthenticated fallback when server runs in local preview mode
+  }
+  return headers;
+}
+
 async function postJson<T>(url: string, body: unknown, method: 'POST' | 'PATCH' = 'POST'): Promise<T> {
+  const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
   const res = await fetch(url, {
     method,
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
@@ -26,17 +52,36 @@ async function postJson<T>(url: string, body: unknown, method: 'POST' | 'PATCH' 
 }
 
 export function usePmsWorkspace() {
-  const [data, setData] = useState<PmsBootstrapPayload | null>(null);
+  const [data, setData] = useState<(PmsBootstrapPayload & { actor?: { email?: string; isAdmin?: boolean } }) | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [roleView, setRoleView] = useState<'admin' | 'employee'>('admin');
+  const [requiresLogin, setRequiresLogin] = useState(false);
+  const [authEmail, setAuthEmail] = useState<string | null>(null);
+  const [actorIsAdmin, setActorIsAdmin] = useState(true);
+  const [signingIn, setSigningIn] = useState(false);
+  const [signInError, setSignInError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
-      const res = await fetch('/api/pms/bootstrap', { cache: 'no-store' });
-      const payload = await res.json();
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/pms/bootstrap', { cache: 'no-store', headers });
+      const payload = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        setData(null);
+        setRequiresLogin(true);
+        setError(null);
+        return;
+      }
       if (!res.ok) throw new Error(payload.error || 'Failed to load PMS workspace');
       setData(payload);
+      setRequiresLogin(false);
+      const isAdminActor = payload.actor?.isAdmin !== false;
+      setActorIsAdmin(isAdminActor);
+      setAuthEmail(payload.actor?.email || null);
+      if (!isAdminActor) {
+        setRoleView('employee');
+      }
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Load error');
@@ -49,12 +94,63 @@ export function usePmsWorkspace() {
     refresh();
   }, [refresh]);
 
+  const signIn = useCallback(
+    async (email: string, password: string) => {
+      setSigningIn(true);
+      setSignInError(null);
+      try {
+        const sb = createPmsBrowserClient();
+        const { error: authErr } = await sb.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        });
+        if (authErr) {
+          setSignInError(authErr.message);
+          return false;
+        }
+        setLoading(true);
+        await refresh();
+        return true;
+      } catch (err) {
+        setSignInError(err instanceof Error ? err.message : 'Sign-in failed');
+        return false;
+      } finally {
+        setSigningIn(false);
+      }
+    },
+    [refresh]
+  );
+
+  const signOut = useCallback(async () => {
+    try {
+      await createPmsBrowserClient().auth.signOut();
+    } catch {
+      // Ignore client signout error
+    }
+    setData(null);
+    setAuthEmail(null);
+    setLoading(true);
+    await refresh();
+  }, [refresh]);
+
   return {
     data,
     loading,
     error,
     roleView,
-    toggleRoleView: () => setRoleView((prev) => (prev === 'admin' ? 'employee' : 'admin')),
+    auth: {
+      requiresLogin,
+      email: authEmail,
+      isAdmin: actorIsAdmin,
+      signingIn,
+      signInError,
+      signIn,
+      signOut,
+    } satisfies PmsAuthContextState,
+    toggleRoleView: () => {
+      if (!actorIsAdmin) return;
+      setRoleView((prev) => (prev === 'admin' ? 'employee' : 'admin'));
+    },
     refresh,
     async updateProgress(payload: {
       clientTaskId: string;

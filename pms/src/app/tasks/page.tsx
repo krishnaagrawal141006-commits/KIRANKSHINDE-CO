@@ -11,6 +11,7 @@ export default function TasksPage() {
     loading,
     error,
     roleView,
+    auth,
     toggleRoleView,
     updateProgress,
     saveSop,
@@ -26,6 +27,7 @@ export default function TasksPage() {
       modeLabel={data?.mode || 'local_preview'}
       roleLabel={roleView}
       onRoleToggle={toggleRoleView}
+      auth={auth}
     >
       {loading && <div className="rounded-2xl bg-white p-8 text-sm font-medium text-slate-600">Loading FinSync PMS Task Board...</div>}
       {error && <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}

@@ -12,7 +12,8 @@ import {
 import { usePmsWorkspace } from '@/lib/usePmsWorkspace';
 
 export default function VaultAndConnectorsPage() {
-  const { data, roleView, toggleRoleView, saveToLocalVault, sendWhatsAppReminder } = usePmsWorkspace();
+  const { data, loading, error, roleView, auth, toggleRoleView, saveToLocalVault, sendWhatsAppReminder } =
+    usePmsWorkspace();
   const [clientName, setClientName] = useState('Anand_K_More');
   const [category, setCategory] = useState('gst');
   const [visibility, setVisibility] = useState<'working' | 'final'>('final');
@@ -93,7 +94,10 @@ export default function VaultAndConnectorsPage() {
   }
 
   return (
-    <AppShell modeLabel={data?.mode || 'local_preview'} roleLabel={roleView} onRoleToggle={toggleRoleView}>
+    <AppShell modeLabel={data?.mode || 'local_preview'} roleLabel={roleView} onRoleToggle={toggleRoleView} auth={auth}>
+      {loading && <div className="rounded-2xl bg-white p-8 text-sm font-medium text-slate-600">Loading Local Vault &amp; ODS Connectors...</div>}
+      {error && <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
+      {data && (
       <div className="space-y-6">
         <div className="grid gap-6 lg:grid-cols-2">
           {/* Electron Local Vault Download Hook */}
@@ -363,6 +367,7 @@ export default function VaultAndConnectorsPage() {
           </div>
         </section>
       </div>
+      )}
     </AppShell>
   );
 }

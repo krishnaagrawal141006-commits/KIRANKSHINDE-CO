@@ -8,11 +8,11 @@ import { usePmsWorkspace } from '@/lib/usePmsWorkspace';
 import type { EmployeeProfile } from '@/types/pms';
 
 export default function TeamPage() {
-  const { data, loading, error, roleView, toggleRoleView, disableEmployee } = usePmsWorkspace();
+  const { data, loading, error, roleView, auth, toggleRoleView, disableEmployee } = usePmsWorkspace();
   const [disableTarget, setDisableTarget] = useState<EmployeeProfile | null>(null);
 
   return (
-    <AppShell modeLabel={data?.mode || 'local_preview'} roleLabel={roleView} onRoleToggle={toggleRoleView}>
+    <AppShell modeLabel={data?.mode || 'local_preview'} roleLabel={roleView} onRoleToggle={toggleRoleView} auth={auth}>
       {loading && <div className="rounded-2xl bg-white p-8 text-sm text-slate-600">Loading Team &amp; Recurrence Templates...</div>}
       {error && <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
       {data && (

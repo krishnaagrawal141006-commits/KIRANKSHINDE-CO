@@ -631,17 +631,29 @@
           ${(activeSheet?.sections || [])
             .map((sec, idx) => {
               const isOpen = this.drawer.expandedSections[idx] ?? idx < 2;
+              const secTitle = sec.title || sec.heading || 'Playbook Section';
+              const secItems = sec.items || [];
               return `
                 <div class="pms-box" style="padding:0; overflow:hidden;">
                   <button type="button" onclick="FinSyncPMS.toggleOdsSection(${idx})"
-                    style="width:100%; text-align:left; padding:12px 16px; background:#f8fafc; border:none; font-weight:700; font-size:0.84rem; color:#0f172a; display:flex; justify-content:space-between; cursor:pointer;">
-                    <span>${esc(sec.heading || 'Playbook Section')} (${(sec.items || []).length})</span>
+                    style="width:100%; text-align:left; padding:12px 16px; background:#f8fafc; border:none; font-weight:700; font-size:0.84rem; color:#0f172a; display:flex; justify-content:space-between; align-items:center; gap:10px; cursor:pointer;">
+                    <span>${esc(secTitle)} (${secItems.length})</span>
                     <span>${isOpen ? '−' : '+'}</span>
                   </button>
                   ${
                     isOpen
                       ? `<ul style="margin:0; padding:12px 18px 12px 30px; font-size:0.78rem; color:#334155; display:flex; flex-direction:column; gap:5px;">
-                          ${(sec.items || []).map((item) => `<li>${esc(item)}</li>`).join('')}
+                          ${
+                            secItems.length
+                              ? secItems
+                                  .map((item) => {
+                                    const text = typeof item === 'string' ? item : item?.text || '';
+                                    const indent = typeof item === 'object' && item?.level > 2 ? (item.level - 2) * 16 : 0;
+                                    return `<li style="margin-left:${indent}px; line-height:1.45;">${esc(text)}</li>`;
+                                  })
+                                  .join('')
+                              : `<li style="list-style:none; color:#94a3b8; margin-left:-12px;">Checklist header / milestone</li>`
+                          }
                         </ul>`
                       : ''
                   }
@@ -1672,14 +1684,28 @@
             <div class="pms-drawer-body">
               ${(sheet.sections || [])
                 .map(
-                  (sec) => `
+                  (sec) => {
+                    const secTitle = sec.title || sec.heading || 'Playbook Items';
+                    const secItems = sec.items || [];
+                    return `
                   <div class="pms-box">
-                    <h4 style="margin:0 0 8px; font-size:0.86rem; color:#0f172a;">${esc(sec.heading || 'Playbook Items')}</h4>
+                    <h4 style="margin:0 0 8px; font-size:0.86rem; color:#0f172a;">${esc(secTitle)} (${secItems.length})</h4>
                     <ul style="margin:0; padding-left:18px; font-size:0.78rem; color:#334155; display:flex; flex-direction:column; gap:4px;">
-                      ${(sec.items || []).map((i) => `<li>${esc(i)}</li>`).join('')}
+                      ${
+                        secItems.length
+                          ? secItems
+                              .map((item) => {
+                                const text = typeof item === 'string' ? item : item?.text || '';
+                                const indent = typeof item === 'object' && item?.level > 2 ? (item.level - 2) * 16 : 0;
+                                return `<li style="margin-left:${indent}px; line-height:1.45;">${esc(text)}</li>`;
+                              })
+                              .join('')
+                          : `<li style="list-style:none; color:#94a3b8; margin-left:-18px;">Checklist header / milestone</li>`
+                      }
                     </ul>
                   </div>
-                `
+                `;
+                  }
                 )
                 .join('')}
             </div>

@@ -245,7 +245,7 @@ async function sendOtpEmail(cfg, toEmail, otp, invoiceId, action) {
 }
 
 async function handleBootstrap(cfg, actor) {
-  const [tasksMaster, odsWorkflows, billingEntities, employees, clients, clientTasksRaw, recurrenceRaw, taskLogsRaw, invoicesRaw] =
+  const [tasksMaster, odsWorkflows, billingEntities, employees, clients, clientTasksRaw, recurrenceRaw, taskLogsRaw, invoicesRaw, subassignmentsRaw] =
     await Promise.all([
       sbRest(cfg, 'tasks_master?select=*&order=id.asc'),
       sbRest(cfg, 'ods_workflow_templates?select=*&order=sheet_index.asc').catch(() => []),
@@ -256,6 +256,7 @@ async function handleBootstrap(cfg, actor) {
       sbRest(cfg, 'recurrence_templates?select=*&order=next_run_date.asc'),
       sbRest(cfg, 'task_logs?select=*&order=created_at.desc'),
       sbRest(cfg, 'invoices?select=*&order=created_at.desc'),
+      sbRest(cfg, 'task_subassignments?select=*&order=created_at.asc').catch(() => []),
     ]);
 
   const taskMap = new Map((tasksMaster || []).map((t) => [t.id, t]));
@@ -266,6 +267,18 @@ async function handleBootstrap(cfg, actor) {
   const empMap = new Map(normalizedEmployees.map((e) => [e.id, e]));
   const clientMap = new Map((clients || []).map((c) => [c.id, c]));
   const beMap = new Map((billingEntities || []).map((b) => [b.id, b]));
+
+  const subassignmentsByTaskId = {};
+  for (const sa of subassignmentsRaw || []) {
+    const emp = sa.assignee_id ? empMap.get(sa.assignee_id) : undefined;
+    const item = {
+      ...sa,
+      assignee_name: emp?.name || 'Unassigned',
+      assignee_email: emp?.work_email || null,
+    };
+    subassignmentsByTaskId[sa.client_task_id] = subassignmentsByTaskId[sa.client_task_id] || [];
+    subassignmentsByTaskId[sa.client_task_id].push(item);
+  }
 
   const clientTasks = (clientTasksRaw || []).map((row) => {
     const tm = taskMap.get(row.task_master_id);
@@ -304,6 +317,7 @@ async function handleBootstrap(cfg, actor) {
       gcal_event_id: row.gcal_event_id || null,
       completed_at: row.completed_at || null,
       updated_at: row.updated_at || null,
+      subassignments: subassignmentsByTaskId[row.id] || [],
     };
   });
 
@@ -359,6 +373,7 @@ async function handleBootstrap(cfg, actor) {
     clientTasks,
     recurrenceTemplates,
     logsByTaskId,
+    subassignmentsByTaskId,
     invoices,
   };
 }
@@ -474,6 +489,55 @@ module.exports = async function handler(req, res) {
         p_new_assignee_id: body.newAssigneeId ? String(body.newAssigneeId) : null,
       });
       return res.status(200).json({ task });
+    }
+
+    if (action === 'subassign-add' && req.method === 'POST') {
+      const clientTaskId = String(body.clientTaskId || '').trim();
+      const title = String(body.title || '').trim();
+      if (!clientTaskId || !title) {
+        return res.status(400).json({ error: 'clientTaskId and title required' });
+      }
+      const inserted = await sbRest(cfg, 'task_subassignments', {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: {
+          client_task_id: clientTaskId,
+          title,
+          assignee_id: body.assigneeId ? String(body.assigneeId) : null,
+          status: ['Pending', 'In Process', 'Done'].includes(body.status) ? body.status : 'Pending',
+          due_date: body.dueDate ? String(body.dueDate) : null,
+          time_spent_minutes: Math.max(0, Math.round(Number(body.timeSpentMinutes || 0))),
+          remark: body.remark ? String(body.remark).trim() : null,
+        },
+      });
+      return res.status(200).json({ subassignment: Array.isArray(inserted) ? inserted[0] : inserted });
+    }
+
+    if (action === 'subassign-update' && req.method === 'POST') {
+      const subassignmentId = String(body.subassignmentId || '').trim();
+      if (!subassignmentId) return res.status(400).json({ error: 'subassignmentId required' });
+      const patch = {};
+      if (body.title !== undefined && String(body.title).trim()) patch.title = String(body.title).trim();
+      if (body.assigneeId !== undefined) patch.assignee_id = body.assigneeId ? String(body.assigneeId) : null;
+      if (body.status !== undefined && ['Pending', 'In Process', 'Done'].includes(body.status)) patch.status = body.status;
+      if (body.dueDate !== undefined) patch.due_date = body.dueDate ? String(body.dueDate) : null;
+      if (body.timeSpentMinutes !== undefined) patch.time_spent_minutes = Math.max(0, Math.round(Number(body.timeSpentMinutes || 0)));
+      if (body.remark !== undefined) patch.remark = body.remark ? String(body.remark).trim() : null;
+      const updated = await sbRest(cfg, `task_subassignments?id=eq.${encodeURIComponent(subassignmentId)}`, {
+        method: 'PATCH',
+        prefer: 'return=representation',
+        body: patch,
+      });
+      return res.status(200).json({ subassignment: Array.isArray(updated) ? updated[0] : updated });
+    }
+
+    if (action === 'subassign-delete' && req.method === 'POST') {
+      const subassignmentId = String(body.subassignmentId || '').trim();
+      if (!subassignmentId) return res.status(400).json({ error: 'subassignmentId required' });
+      await sbRest(cfg, `task_subassignments?id=eq.${encodeURIComponent(subassignmentId)}`, {
+        method: 'DELETE',
+      });
+      return res.status(200).json({ ok: true });
     }
 
     if (action === 'sop' && req.method === 'PATCH') {

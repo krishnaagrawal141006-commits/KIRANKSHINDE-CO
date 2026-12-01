@@ -236,7 +236,13 @@
       const filtered = allTasks.filter((t) => {
         if (!this.board.includeBilled && t.billing_status === 'billed') return false;
         if (this.board.dept !== 'all' && t.department_name !== this.board.dept) return false;
-        if (this.board.assignee !== 'all' && t.assignee_id !== this.board.assignee) return false;
+        if (
+          this.board.assignee !== 'all' &&
+          t.assignee_id !== this.board.assignee &&
+          !(t.subassignments || []).some((sa) => sa.assignee_id === this.board.assignee)
+        ) {
+          return false;
+        }
         if (this.board.onlyUdin && !t.udin_required) return false;
         if (q) {
           const hay = `${t.client_name} ${t.task_name} ${t.department_name} ${t.latest_remark || ''}`.toLowerCase();
@@ -324,9 +330,19 @@
                           ${t.udin_required ? `<span class="pms-badge pms-badge-udin">UDIN</span>` : ''}
                           ${t.frequency ? `<span class="pms-badge pms-badge-rec">${esc(t.frequency)}</span>` : ''}
                           ${t.billing_status === 'billed' ? `<span class="pms-badge pms-badge-paid">Billed</span>` : ''}
+                          ${
+                            (t.subassignments || []).length > 0
+                              ? `<span class="pms-badge" style="background:#ede9fe; color:#5b21b6;">Split: ${t.subassignments.filter((s) => s.status === 'Done').length}/${t.subassignments.length}</span>`
+                              : ''
+                          }
                         </div>
                         <div style="font-size:0.73rem; color:#475569;">
                           <div><i class="fa-solid fa-user"></i> ${esc(t.assignee_name)} • <strong>${formatMins(t.time_spent_minutes)}</strong></div>
+                          ${
+                            (t.subassignments || []).length > 0
+                              ? `<div style="color:#5b21b6; font-size:0.7rem; margin-top:2px;"><i class="fa-solid fa-users"></i> ${[...new Set(t.subassignments.map((s) => s.assignee_name).filter(Boolean))].map(esc).join(', ')}</div>`
+                              : ''
+                          }
                           <div><i class="fa-regular fa-calendar"></i> Due: ${esc(t.due_date || 'Not set')} ${t.period_label ? `(${esc(t.period_label)})` : ''}</div>
                         </div>
                         ${
@@ -335,10 +351,13 @@
                             : ''
                         }
                         <div style="display:flex; gap:6px; margin-top:4px;">
-                          <button type="button" class="btn-admin btn-admin-outline" style="flex:1; padding:5px 8px; font-size:0.73rem;" onclick="FinSyncPMS.openHelpDrawer('${esc(t.id)}')">
-                            <i class="fa-solid fa-book-open"></i> Help / SOP (${(t.sop_steps || []).length})
+                          <button type="button" class="btn-admin btn-admin-outline" style="flex:1; padding:5px 6px; font-size:0.72rem;" onclick="FinSyncPMS.openHelpDrawer('${esc(t.id)}')">
+                            <i class="fa-solid fa-book-open"></i> SOP (${(t.sop_steps || []).length})
                           </button>
-                          <button type="button" class="btn-admin btn-admin-primary" style="flex:1; padding:5px 8px; font-size:0.73rem;" onclick="FinSyncPMS.openProgressModal('${esc(t.id)}')">
+                          <button type="button" class="btn-admin btn-admin-outline" style="padding:5px 8px; font-size:0.72rem; border-color:#c4b5fd; color:#5b21b6;" onclick="FinSyncPMS.openSplitTaskModal('${esc(t.id)}')" title="Divide task into multiple staff parts">
+                            <i class="fa-solid fa-code-branch"></i> Split${(t.subassignments || []).length ? ` (${t.subassignments.length})` : ''}
+                          </button>
+                          <button type="button" class="btn-admin btn-admin-primary" style="flex:1; padding:5px 6px; font-size:0.72rem;" onclick="FinSyncPMS.openProgressModal('${esc(t.id)}')">
                             <i class="fa-solid fa-pen-to-square"></i> Update
                           </button>
                         </div>
@@ -393,9 +412,14 @@
                           </button>
                         </td>
                         <td>
-                          <button type="button" class="btn-admin btn-admin-primary" style="padding:4px 9px; font-size:0.73rem;" onclick="FinSyncPMS.openProgressModal('${esc(t.id)}')">
-                            Update
-                          </button>
+                          <div style="display:flex; gap:5px;">
+                            <button type="button" class="btn-admin btn-admin-outline" style="padding:4px 8px; font-size:0.72rem; border-color:#c4b5fd; color:#5b21b6;" onclick="FinSyncPMS.openSplitTaskModal('${esc(t.id)}')">
+                              Split${(t.subassignments || []).length ? ` (${t.subassignments.length})` : ''}
+                            </button>
+                            <button type="button" class="btn-admin btn-admin-primary" style="padding:4px 9px; font-size:0.73rem;" onclick="FinSyncPMS.openProgressModal('${esc(t.id)}')">
+                              Update
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     `
@@ -915,6 +939,111 @@
         });
         this.closeOverlay();
         await this.ensureLoaded(true);
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    openSplitTaskModal(taskId) {
+      const task = (this.state?.clientTasks || []).find((t) => t.id === taskId);
+      const overlay = document.getElementById('pmsOverlayRoot');
+      if (!task || !overlay) return;
+      const activeEmps = (this.state?.employees || []).filter((e) => e.is_active);
+      const subs = task.subassignments || [];
+      const doneCount = subs.filter((s) => s.status === 'Done').length;
+
+      overlay.innerHTML = `
+        <div class="admin-modal-overlay active" style="z-index:12000;">
+          <div class="admin-modal" style="max-width:680px; width:96%;">
+            <div class="modal-header">
+              <div>
+                <h3 style="margin:0;"><i class="fa-solid fa-code-branch" style="color:#6d28d9;"></i> Split Task Among Staff</h3>
+                <small style="color:#64748b;">${esc(task.client_name)} — ${esc(task.task_name)} (${doneCount}/${subs.length} Done)</small>
+              </div>
+              <button type="button" class="modal-close-btn" onclick="FinSyncPMS.closeOverlay()">&times;</button>
+            </div>
+            <div class="modal-body" style="display:flex; flex-direction:column; gap:14px; max-height:76vh; overflow-y:auto;">
+              <div style="display:flex; flex-direction:column; gap:8px;">
+                ${
+                  subs.length === 0
+                    ? `<div style="padding:16px; border:1px dashed #cbd5e1; border-radius:10px; text-align:center; font-size:0.8rem; color:#64748b;">
+                        Abhi is task mein koi split part nahi hai. Neeche se parts add karke alag-alag staff ko assign karo.
+                      </div>`
+                    : subs
+                        .map(
+                          (sa, idx) => `
+                        <div style="border:1px solid #e2e8f0; border-radius:10px; padding:10px 12px; background:${sa.status === 'Done' ? '#f0fdf4' : '#ffffff'}; display:flex; flex-direction:column; gap:8px;">
+                          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                            <strong style="font-size:0.84rem; color:#0f172a;">${idx + 1}. ${esc(sa.title)}</strong>
+                            <button type="button" class="btn-admin btn-admin-outline" style="padding:2px 8px; font-size:0.72rem; color:#b91c1c; border-color:#fecaca;" onclick="FinSyncPMS.deleteSubassignment('${esc(sa.id)}', '${esc(task.id)}')">&times;</button>
+                          </div>
+                          <div style="display:grid; grid-template-columns:1fr 130px 130px; gap:8px; align-items:center;">
+                            <select class="form-input-admin" style="padding:5px 8px; font-size:0.76rem;" onchange="FinSyncPMS.updateSubassignment('${esc(sa.id)}', { assigneeId: this.value }, '${esc(task.id)}')">
+                              <option value="">Unassigned</option>
+                              ${activeEmps.map((e) => `<option value="${esc(e.id)}" ${sa.assignee_id === e.id ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}
+                            </select>
+                            <select class="form-input-admin" style="padding:5px 8px; font-size:0.76rem;" onchange="FinSyncPMS.updateSubassignment('${esc(sa.id)}', { status: this.value }, '${esc(task.id)}')">
+                              ${['Pending', 'In Process', 'Done'].map((st) => `<option value="${st}" ${sa.status === st ? 'selected' : ''}>${st}</option>`).join('')}
+                            </select>
+                            <input type="date" class="form-input-admin" style="padding:5px 8px; font-size:0.76rem;" value="${esc(sa.due_date || '')}" onchange="FinSyncPMS.updateSubassignment('${esc(sa.id)}', { dueDate: this.value }, '${esc(task.id)}')">
+                          </div>
+                        </div>
+                      `
+                        )
+                        .join('')
+                }
+              </div>
+
+              <form onsubmit="FinSyncPMS.addSubassignment(event, '${esc(task.id)}')" style="border-top:1px solid #e2e8f0; padding-top:14px; display:flex; flex-direction:column; gap:10px;">
+                <label class="form-label-admin" style="margin:0;">+ Add New Split Part</label>
+                <input type="text" id="pmsSplitTitle" class="form-input-admin" required placeholder="e.g. Data Entry in Tally / 2B Recon / Final Filing">
+                <div style="display:grid; grid-template-columns:1fr 150px auto; gap:8px; align-items:center;">
+                  <select id="pmsSplitAssignee" class="form-input-admin">
+                    <option value="">Assign to Staff...</option>
+                    ${activeEmps.map((e) => `<option value="${esc(e.id)}">${esc(e.name)} (${esc(e.designation || e.role)})</option>`).join('')}
+                  </select>
+                  <input type="date" id="pmsSplitDue" class="form-input-admin" value="${esc(task.due_date || '')}">
+                  <button type="submit" class="btn-admin btn-admin-primary" style="white-space:nowrap;">
+                    <i class="fa-solid fa-plus"></i> Add Part
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      `;
+    },
+
+    async addSubassignment(e, taskId) {
+      e.preventDefault();
+      const title = String(document.getElementById('pmsSplitTitle')?.value || '').trim();
+      const assigneeId = document.getElementById('pmsSplitAssignee')?.value || null;
+      const dueDate = document.getElementById('pmsSplitDue')?.value || null;
+      if (!title) return;
+      try {
+        await this.api('subassign-add', 'POST', { clientTaskId: taskId, title, assigneeId, dueDate });
+        await this.ensureLoaded(true);
+        this.openSplitTaskModal(taskId);
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    async updateSubassignment(subassignmentId, patch, taskId) {
+      try {
+        await this.api('subassign-update', 'POST', { subassignmentId, ...patch });
+        await this.ensureLoaded(true);
+        this.openSplitTaskModal(taskId);
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    async deleteSubassignment(subassignmentId, taskId) {
+      try {
+        await this.api('subassign-delete', 'POST', { subassignmentId });
+        await this.ensureLoaded(true);
+        this.openSplitTaskModal(taskId);
       } catch (err) {
         alert(err.message);
       }

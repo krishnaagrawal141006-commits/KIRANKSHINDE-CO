@@ -190,6 +190,25 @@ document.addEventListener('DOMContentLoaded', () => {
       // Generate Receipt
       const receiptId = `RCPT-${Math.floor(100000 + Math.random() * 900000)}`;
 
+      // Sync New Client + Notification to Live Supabase CRM
+      try {
+        await fetch('/api/pms?action=portal-upload', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            clientName,
+            phone: portalPhone,
+            email: portalEmail,
+            category,
+            period,
+            receiptId,
+            files: queuedFiles.length ? queuedFiles.map((f) => f.name) : [firstFileName],
+          }),
+        });
+      } catch (syncErr) {
+        console.warn('Portal cloud notification sync skipped:', syncErr);
+      }
+
       // Update Client Checklist in memory to mark pending items as received
       const clientData = clientChecklists[clientId];
       if (clientData) {

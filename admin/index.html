@@ -65,6 +65,11 @@
         <span class="nav-counter" style="background: #0284c7;">13 Sheets</span>
       </button>
 
+      <button class="nav-tab-btn" data-target="tab-pms-settings">
+        <i class="fa-solid fa-sliders" style="color: #f59e0b;"></i>
+        <span>Billing &amp; Firm Settings</span>
+      </button>
+
       <span class="menu-label">Practice Control</span>
       <button class="nav-tab-btn active" data-target="tab-dashboard">
         <i class="fa-solid fa-chart-pie"></i>
@@ -173,7 +178,15 @@
         </div>
       </div>
 
-      <div class="topbar-right" style="display: flex; gap: 10px;">
+      <div class="topbar-right" style="display: flex; gap: 10px; align-items: center;">
+        <button id="pmsNotifBellBtn" class="website-link-btn" type="button" onclick="FinSyncPMS.openNotificationsDrawer()" style="position: relative; background: #fffbeb; color: #b45309; border: 1px solid #fde68a;" title="Review Notifications &amp; Prior Notices">
+          <i class="fa-solid fa-bell"></i>
+          <span>Alerts</span>
+          <span id="pmsNotifBadge" style="display:none; margin-left:4px; background:#dc2626; color:#fff; font-size:0.68rem; font-weight:800; padding:1px 6px; border-radius:999px;">0</span>
+        </button>
+        <button id="pmsNotifSoundBtn" class="website-link-btn" type="button" onclick="FinSyncPMS.toggleNotifSound()" title="Toggle Notification Sound" style="padding: 8px 10px;">
+          <i class="fa-solid fa-volume-high" id="pmsNotifSoundIcon"></i>
+        </button>
         <button id="adminLogoutBtn" class="website-link-btn" type="button"><i class="fa-solid fa-right-from-bracket"></i> Logout</button>
         <a href="../portal/upload.html" target="_blank" class="website-link-btn" style="background: #2563eb; color: #fff;">
           <i class="fa-solid fa-file-arrow-up"></i> Client Upload Desk
@@ -1014,6 +1027,12 @@
       <section class="tab-content" id="tab-pms-vault">
         <div id="pmsVaultRoot" class="pms-mount-root">
           <div class="admin-card">Loading 13 ODS Workflow Playbooks &amp; FY Vault Connector...</div>
+        </div>
+      </section>
+
+      <section class="tab-content" id="tab-pms-settings">
+        <div id="pmsSettingsRoot" class="pms-mount-root">
+          <div class="admin-card">Loading Billing &amp; Firm Settings...</div>
         </div>
       </section>
     </main>

@@ -245,7 +245,7 @@ async function sendOtpEmail(cfg, toEmail, otp, invoiceId, action) {
 }
 
 async function handleBootstrap(cfg, actor) {
-  const [tasksMaster, odsWorkflows, billingEntities, employees, clients, clientTasksRaw, recurrenceRaw, taskLogsRaw, invoicesRaw, subassignmentsRaw] =
+  const [tasksMaster, odsWorkflows, billingEntities, employees, clients, clientTasksRaw, recurrenceRaw, taskLogsRaw, invoicesRaw, subassignmentsRaw, notificationsRaw] =
     await Promise.all([
       sbRest(cfg, 'tasks_master?select=*&order=id.asc'),
       sbRest(cfg, 'ods_workflow_templates?select=*&order=sheet_index.asc').catch(() => []),
@@ -257,6 +257,7 @@ async function handleBootstrap(cfg, actor) {
       sbRest(cfg, 'task_logs?select=*&order=created_at.desc'),
       sbRest(cfg, 'invoices?select=*&order=created_at.desc'),
       sbRest(cfg, 'task_subassignments?select=*&order=created_at.asc').catch(() => []),
+      sbRest(cfg, 'admin_notifications?select=*&order=event_date.asc,created_at.desc').catch(() => []),
     ]);
 
   const taskMap = new Map((tasksMaster || []).map((t) => [t.id, t]));
@@ -374,6 +375,7 @@ async function handleBootstrap(cfg, actor) {
     recurrenceTemplates,
     logsByTaskId,
     subassignmentsByTaskId,
+    notifications: notificationsRaw || [],
     invoices,
   };
 }
@@ -387,6 +389,72 @@ module.exports = async function handler(req, res) {
 
   const body = parseBody(req);
   const action = String(req.query.action || body.action || 'bootstrap').trim();
+
+  if (action === 'portal-upload' && req.method === 'POST') {
+    try {
+      const clientName = String(body.clientName || '').trim();
+      const phone = String(body.phone || '').trim();
+      const email = String(body.email || '').trim() || null;
+      const category = String(body.category || 'General Documents').trim();
+      const period = String(body.period || '').trim();
+      const receiptId = String(body.receiptId || `RCPT-${Date.now()}`).trim();
+      const files = Array.isArray(body.files) ? body.files.map((f) => String(f)) : [];
+      if (!clientName || !phone) {
+        return res.status(400).json({ error: 'clientName and phone required' });
+      }
+
+      const existingClients = await sbRest(cfg, 'clients?select=id,name,phone').catch(() => []);
+      const digits10 = phone.replace(/\D/g, '').slice(-10);
+      const matched = (existingClients || []).find((c) => {
+        const cDigits = String(c.phone || '').replace(/\D/g, '').slice(-10);
+        return (digits10 && cDigits === digits10) || String(c.name || '').trim().toLowerCase() === clientName.toLowerCase();
+      });
+
+      let clientId = matched?.id || null;
+      let isNewClient = false;
+      if (!clientId) {
+        isNewClient = true;
+        clientId = `portal-${Date.now()}`;
+        await sbRest(cfg, 'clients', {
+          method: 'POST',
+          prefer: 'return=minimal',
+          body: {
+            id: clientId,
+            name: clientName,
+            entity: 'Portal Submission',
+            phone,
+            email,
+            state_code: '27',
+            status: 'New Client',
+            is_active: true,
+          },
+        });
+      }
+
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const fileText = files.length ? `${files.length} file(s): ${files.slice(0, 3).join(', ')}` : '1 file uploaded';
+      await sbRest(cfg, 'admin_notifications', {
+        method: 'POST',
+        prefer: 'return=minimal',
+        body: {
+          kind: isNewClient ? 'new_client_upload' : 'client_upload',
+          title: isNewClient ? `New Client Upload: ${clientName}` : `Document Upload: ${clientName}`,
+          message: `${category}${period ? ` (${period})` : ''} • ${fileText} • Receipt ${receiptId}`,
+          client_id: clientId,
+          client_name: clientName,
+          is_new_client: isNewClient,
+          event_date: todayIso,
+          priority: 1,
+          is_read: false,
+          metadata: { receiptId, phone, email, category, period, files },
+        },
+      });
+
+      return res.status(200).json({ ok: true, clientId, isNewClient, receiptId });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  }
 
   if (action === 'recurring') {
     const authHeader = req.headers.authorization || '';
@@ -538,6 +606,74 @@ module.exports = async function handler(req, res) {
         method: 'DELETE',
       });
       return res.status(200).json({ ok: true });
+    }
+
+    if (action === 'notification-read' && req.method === 'POST') {
+      if (body.all) {
+        await sbRest(cfg, 'admin_notifications?is_read=eq.false', {
+          method: 'PATCH',
+          body: { is_read: true },
+        });
+      } else if (body.notificationId) {
+        await sbRest(cfg, `admin_notifications?id=eq.${encodeURIComponent(String(body.notificationId))}`, {
+          method: 'PATCH',
+          body: { is_read: true },
+        });
+      }
+      return res.status(200).json({ ok: true });
+    }
+
+    if (action === 'notification-create' && req.method === 'POST') {
+      const title = String(body.title || '').trim();
+      const message = String(body.message || '').trim() || title;
+      const eventDate = String(body.eventDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
+      if (!title) return res.status(400).json({ error: 'title required' });
+      const inserted = await sbRest(cfg, 'admin_notifications', {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: {
+          kind: body.kind || 'prior_notice',
+          title,
+          message,
+          client_name: body.clientName || null,
+          is_new_client: false,
+          event_date: eventDate,
+          priority: Number(body.priority || 1),
+          is_read: false,
+        },
+      });
+      return res.status(200).json({ notification: Array.isArray(inserted) ? inserted[0] : inserted });
+    }
+
+    if (action === 'save-billing-entity' && req.method === 'POST') {
+      if (!actor.isAdmin) {
+        return res.status(403).json({ error: 'Only Admin can edit Billing & Firm Settings' });
+      }
+      const id = String(body.id || '').trim();
+      if (!id) return res.status(400).json({ error: 'Billing entity id required' });
+      const patch = {
+        name: String(body.name || '').trim(),
+        prefix: String(body.prefix || 'KKS').trim().toUpperCase(),
+        gst_enabled: Boolean(body.gst_enabled),
+        gstin: body.gstin ? String(body.gstin).trim().toUpperCase() : null,
+        state_code: String(body.state_code || '27').trim(),
+        upi_id: body.upi_id ? String(body.upi_id).trim() : null,
+        logo_url: body.logo_url ? String(body.logo_url).trim() : null,
+        bank_details: {
+          bank_name: String(body.bank_name || '').trim(),
+          account_name: String(body.account_name || '').trim(),
+          account_number: String(body.account_number || '').trim(),
+          ifsc: String(body.ifsc || '').trim().toUpperCase(),
+          branch: String(body.branch || '').trim(),
+        },
+        updated_at: new Date().toISOString(),
+      };
+      const updated = await sbRest(cfg, `billing_entities?id=eq.${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        prefer: 'return=representation',
+        body: patch,
+      });
+      return res.status(200).json({ entity: Array.isArray(updated) ? updated[0] : updated });
     }
 
     if (action === 'sop' && req.method === 'PATCH') {

@@ -97,6 +97,14 @@
       playbookModalSheetId: null,
       odsSearchQuery: '',
     },
+    notif: {
+      filter: 'all',
+      soundEnabled: true,
+      playedInitial: false,
+      lastUnreadCount: 0,
+      statusMsg: '',
+    },
+    settingsStatusMsg: '',
 
     async getToken() {
       const client = await window.createSupabaseClient?.();
@@ -161,6 +169,106 @@
       const b2 = document.getElementById('pmsReadyBillBadge');
       if (b1) b1.textContent = `${activeTasks} Active`;
       if (b2) b2.textContent = `${readyToBill} Ready`;
+
+      const unreadCount = this.getSortedNotifications().filter((n) => !n.is_read).length;
+      const nb = document.getElementById('pmsNotifBadge');
+      if (nb) {
+        nb.textContent = String(unreadCount);
+        nb.style.display = unreadCount > 0 ? 'inline-block' : 'none';
+      }
+      if (unreadCount > 0 && (!this.notif.playedInitial || unreadCount > this.notif.lastUnreadCount)) {
+        this.notif.playedInitial = true;
+        this.playNotifChime();
+      }
+      this.notif.lastUnreadCount = unreadCount;
+    },
+
+    playNotifChime() {
+      if (!this.notif.soundEnabled) return;
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const playTone = (freq, startOffset, duration) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, ctx.currentTime + startOffset);
+          gain.gain.setValueAtTime(0.001, ctx.currentTime + startOffset);
+          gain.gain.exponentialRampToValueAtTime(0.22, ctx.currentTime + startOffset + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + startOffset + duration);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(ctx.currentTime + startOffset);
+          osc.stop(ctx.currentTime + startOffset + duration);
+        };
+        if (ctx.state === 'suspended') {
+          const unlock = () => {
+            ctx.resume().then(() => {
+              playTone(880, 0, 0.28);
+              playTone(1174.66, 0.14, 0.42);
+            }).catch(() => {});
+            document.removeEventListener('click', unlock);
+          };
+          document.addEventListener('click', unlock, { once: true });
+        } else {
+          playTone(880, 0, 0.28);
+          playTone(1174.66, 0.14, 0.42);
+        }
+      } catch {
+        // Ignore audio errors on restricted browsers
+      }
+    },
+
+    toggleNotifSound() {
+      this.notif.soundEnabled = !this.notif.soundEnabled;
+      const icon = document.getElementById('pmsNotifSoundIcon');
+      if (icon) {
+        icon.className = this.notif.soundEnabled ? 'fa-solid fa-volume-high' : 'fa-solid fa-volume-xmark';
+      }
+      if (this.notif.soundEnabled) this.playNotifChime();
+    },
+
+    getSortedNotifications() {
+      const dbNotifs = (this.state?.notifications || []).map((n) => ({
+        ...n,
+        event_date: String(n.event_date || n.created_at || new Date().toISOString()).slice(0, 10),
+        is_virtual: false,
+      }));
+
+      // Auto-generate Prior Notices for tasks due in the next 10 days (or overdue)
+      const today = new Date();
+      const todayIso = today.toISOString().slice(0, 10);
+      const tenDaysLater = new Date(today.getTime() + 10 * 86400000).toISOString().slice(0, 10);
+      const taskNotices = (this.state?.clientTasks || [])
+        .filter((t) => t.status !== 'Completed' && t.due_date && t.due_date <= tenDaysLater)
+        .map((t) => ({
+          id: `due-${t.id}`,
+          kind: 'task_due',
+          title: t.due_date < todayIso ? `Overdue: ${t.client_name}` : `Prior Notice: ${t.client_name}`,
+          message: `${t.task_name} (${t.status}) — Due ${t.due_date} • Assigned: ${t.assignee_name}`,
+          client_id: t.client_id,
+          client_name: t.client_name,
+          is_new_client: false,
+          event_date: t.due_date,
+          priority: t.due_date < todayIso ? 0 : 1,
+          is_read: false,
+          is_virtual: true,
+          created_at: t.updated_at || t.due_date,
+        }));
+
+      const merged = [...dbNotifs, ...taskNotices];
+      // Date-wise ascending sort so Dec 4 always appears BEFORE Dec 10 regardless of creation order
+      merged.sort((a, b) => {
+        const da = String(a.event_date || '9999-12-31');
+        const db = String(b.event_date || '9999-12-31');
+        if (da !== db) return da.localeCompare(db);
+        const pa = Number(a.priority ?? 1);
+        const pb = Number(b.priority ?? 1);
+        if (pa !== pb) return pa - pb;
+        return String(b.created_at || '').localeCompare(String(a.created_at || ''));
+      });
+      return merged;
     },
 
     getOdsSheet(sheetId, task) {
@@ -309,6 +417,7 @@
       this.renderBilling();
       this.renderTeam();
       this.renderVault();
+      this.renderSettings();
       if (this.drawer.open) this.renderDrawerOverlay();
     },
 
@@ -2141,6 +2250,267 @@
         alert(err.message);
       }
     },
+
+    // ================= 7. NOTIFICATIONS DRAWER (DATE-WISE SORTED + CHIME) =================
+    openNotificationsDrawer() {
+      const overlay = document.getElementById('pmsOverlayRoot');
+      if (!overlay) return;
+      const all = this.getSortedNotifications();
+      const filter = this.notif.filter || 'all';
+      const list = all.filter((n) => {
+        if (filter === 'unread') return !n.is_read;
+        if (filter === 'new_client') return Boolean(n.is_new_client);
+        if (filter === 'prior') return n.kind === 'prior_notice' || n.kind === 'task_due';
+        return true;
+      });
+      const unreadCount = all.filter((n) => !n.is_read).length;
+
+      overlay.innerHTML = `
+        <div class="pms-drawer-backdrop" onclick="if(event.target===this) FinSyncPMS.closeOverlay()">
+          <aside class="pms-drawer-panel">
+            <div class="pms-drawer-header">
+              <div>
+                <div style="font-size:0.72rem; color:#fbbf24; font-weight:700; text-transform:uppercase;">Review Notifications &amp; Prior Notices</div>
+                <h3 style="margin:2px 0; font-size:1.05rem;">Sorted Date-Wise (Upcoming / Earliest Date First)</h3>
+                <div style="font-size:0.75rem; color:#cbd5e1;">${unreadCount} Unread • ${all.length} Total Alerts</div>
+              </div>
+              <button type="button" onclick="FinSyncPMS.closeOverlay()" style="background:none; border:none; color:#ffffff; font-size:1.4rem; cursor:pointer;">&times;</button>
+            </div>
+            <div class="pms-drawer-tabs" style="flex-wrap:wrap;">
+              ${[
+                ['all', 'All'],
+                ['unread', `Unread (${unreadCount})`],
+                ['new_client', 'New Clients'],
+                ['prior', 'Prior Notices'],
+              ]
+                .map(
+                  ([k, label]) =>
+                    `<button type="button" class="pms-tab-pill ${filter === k ? 'active' : ''}" onclick="FinSyncPMS.notif.filter='${k}'; FinSyncPMS.openNotificationsDrawer();">${label}</button>`
+                )
+                .join('')}
+              <div style="margin-left:auto; display:flex; gap:6px;">
+                <button type="button" class="btn-admin btn-admin-outline" style="padding:4px 9px; font-size:0.72rem;" onclick="FinSyncPMS.playNotifChime()">
+                  <i class="fa-solid fa-bell"></i> Test Ting
+                </button>
+                <button type="button" class="btn-admin btn-admin-outline" style="padding:4px 9px; font-size:0.72rem;" onclick="FinSyncPMS.markNotificationRead(null, true)">
+                  Mark All Read
+                </button>
+              </div>
+            </div>
+            <div class="pms-drawer-body">
+              <form onsubmit="FinSyncPMS.createPriorNotice(event)" class="pms-box pms-box-muted" style="display:flex; flex-direction:column; gap:8px;">
+                <label class="form-label-admin" style="margin:0;">+ Add Prior Notice / Date Reminder (Auto-Sorted Date-Wise)</label>
+                <div style="display:grid; grid-template-columns:1fr 145px auto; gap:8px;">
+                  <input type="text" id="pmsNotifNewTitle" class="form-input-admin" required placeholder="e.g. GSTR-1 Due / Client Follow-up...">
+                  <input type="date" id="pmsNotifNewDate" class="form-input-admin" required value="${new Date().toISOString().slice(0, 10)}">
+                  <button type="submit" class="btn-admin btn-admin-primary" style="white-space:nowrap;">Add</button>
+                </div>
+              </form>
+
+              ${
+                list.length === 0
+                  ? `<div class="pms-box" style="text-align:center; color:#64748b; padding:24px;">No notifications in this view.</div>`
+                  : list
+                      .map((n) => {
+                        const dtLabel = n.event_date || '';
+                        return `
+                        <div class="pms-box" style="border-left:4px solid ${n.is_new_client ? '#059669' : n.kind === 'task_due' || n.kind === 'prior_notice' ? '#d97706' : '#2563eb'}; background:${n.is_read ? '#f8fafc' : '#ffffff'};">
+                          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
+                            <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+                              <span class="pms-badge" style="background:#0f172a; color:#fff; font-family:monospace;">${esc(dtLabel)}</span>
+                              ${n.is_new_client ? `<span class="pms-badge" style="background:#dcfce7; color:#166534;">NEW CLIENT</span>` : ''}
+                              ${n.kind === 'prior_notice' || n.kind === 'task_due' ? `<span class="pms-badge" style="background:#fef3c7; color:#92400e;">PRIOR NOTICE</span>` : ''}
+                              ${!n.is_read ? `<span class="pms-badge" style="background:#fee2e2; color:#b91c1c;">UNREAD</span>` : ''}
+                            </div>
+                            ${
+                              !n.is_virtual && !n.is_read
+                                ? `<button type="button" class="btn-admin btn-admin-outline" style="padding:3px 8px; font-size:0.7rem;" onclick="FinSyncPMS.markNotificationRead('${esc(n.id)}', false)">Mark Read</button>`
+                                : ''
+                            }
+                          </div>
+                          <h4 style="margin:8px 0 4px; font-size:0.88rem; color:#0f172a;">${esc(n.title)}</h4>
+                          <p style="margin:0; font-size:0.78rem; color:#475569; line-height:1.45;">${esc(n.message)}</p>
+                          ${
+                            n.metadata?.phone
+                              ? `<div style="margin-top:6px; font-size:0.72rem; color:#64748b;">Phone: <strong>${esc(n.metadata.phone)}</strong>${n.metadata.email ? ` • Email: ${esc(n.metadata.email)}` : ''}</div>`
+                              : ''
+                          }
+                        </div>
+                      `;
+                      })
+                      .join('')
+              }
+            </div>
+          </aside>
+        </div>
+      `;
+    },
+
+    async markNotificationRead(notificationId, all) {
+      try {
+        await this.api('notification-read', 'POST', { notificationId, all });
+        await this.ensureLoaded(true);
+        this.openNotificationsDrawer();
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    async createPriorNotice(e) {
+      e.preventDefault();
+      const title = String(document.getElementById('pmsNotifNewTitle')?.value || '').trim();
+      const eventDate = String(document.getElementById('pmsNotifNewDate')?.value || '').trim();
+      if (!title || !eventDate) return;
+      try {
+        await this.api('notification-create', 'POST', { title, message: `Prior Notice scheduled for ${eventDate}`, eventDate, kind: 'prior_notice', priority: 1 });
+        await this.ensureLoaded(true);
+        this.openNotificationsDrawer();
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    // ================= 8. BILLING & FIRM SETTINGS (UPI, BANK, GSTIN, LOGO) =================
+    renderSettings() {
+      const root = document.getElementById('pmsSettingsRoot');
+      if (!root || !this.state) return;
+      const entities = this.state.billingEntities || [];
+
+      root.innerHTML = `
+        <div class="pms-toolbar">
+          <div>
+            <h2 style="margin:0; font-size:1.18rem;">Billing &amp; Firm Settings (UPI, Bank Details, GSTIN, Logo)</h2>
+            <p style="margin:3px 0 0; font-size:0.78rem; color:#64748b;">
+              Yahan se teeno billing entities ke UPI ID, Bank Account, GSTIN, Prefix aur Bill Logo edit kar sakte ho.
+            </p>
+          </div>
+          ${this.settingsStatusMsg ? `<span class="pms-badge" style="background:#dcfce7; color:#166534; padding:6px 12px;">${esc(this.settingsStatusMsg)}</span>` : ''}
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(360px, 1fr)); gap:16px;">
+          ${entities
+            .map((ent) => {
+              const bd = ent.bank_details || {};
+              return `
+                <form class="admin-card" onsubmit="FinSyncPMS.saveBillingEntitySettings(event, '${esc(ent.id)}')" style="display:flex; flex-direction:column; gap:10px;">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; border-bottom:1px solid #e2e8f0; padding-bottom:8px;">
+                    <div>
+                      <strong style="font-size:0.95rem; color:#0f172a;">${esc(ent.name)}</strong>
+                      <div style="font-size:0.72rem; color:#64748b;">ID: ${esc(ent.id)} ${ent.default ? '• Default Entity' : ''}</div>
+                    </div>
+                    ${
+                      ent.logo_url
+                        ? `<img id="pmsLogoPreview_${esc(ent.id)}" src="${esc(ent.logo_url)}" alt="Logo" style="height:38px; max-width:90px; object-fit:contain; border:1px solid #e2e8f0; border-radius:6px; padding:2px;">`
+                        : `<img id="pmsLogoPreview_${esc(ent.id)}" src="" alt="" style="display:none; height:38px; max-width:90px; object-fit:contain; border:1px solid #e2e8f0; border-radius:6px; padding:2px;">`
+                    }
+                  </div>
+
+                  <div>
+                    <label class="form-label-admin">Firm / Entity Display Name</label>
+                    <input type="text" id="set_name_${esc(ent.id)}" class="form-input-admin" value="${esc(ent.name)}" required>
+                  </div>
+
+                  <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                    <div>
+                      <label class="form-label-admin">Invoice Prefix</label>
+                      <input type="text" id="set_prefix_${esc(ent.id)}" class="form-input-admin" value="${esc(ent.prefix)}" required>
+                    </div>
+                    <div>
+                      <label class="form-label-admin">State Code</label>
+                      <input type="text" id="set_state_${esc(ent.id)}" class="form-input-admin" value="${esc(ent.state_code || '27')}" required>
+                    </div>
+                  </div>
+
+                  <div style="display:grid; grid-template-columns:auto 1fr; gap:10px; align-items:center;">
+                    <label style="font-size:0.78rem; font-weight:700; display:flex; align-items:center; gap:6px; cursor:pointer;">
+                      <input type="checkbox" id="set_gst_${esc(ent.id)}" ${ent.gst_enabled ? 'checked' : ''}> GST Enabled
+                    </label>
+                    <input type="text" id="set_gstin_${esc(ent.id)}" class="form-input-admin" value="${esc(ent.gstin || '')}" placeholder="GSTIN (e.g. 27ABCDE1234F1Z5)">
+                  </div>
+
+                  <div>
+                    <label class="form-label-admin">UPI ID (For Payment QR &amp; Links)</label>
+                    <input type="text" id="set_upi_${esc(ent.id)}" class="form-input-admin" value="${esc(ent.upi_id || '')}" placeholder="e.g. 7506647791@hdfcbank">
+                  </div>
+
+                  <div style="border-top:1px dashed #e2e8f0; padding-top:8px;">
+                    <label class="form-label-admin">Bank Details (Printed on Invoice)</label>
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                      <input type="text" id="set_bank_name_${esc(ent.id)}" class="form-input-admin" value="${esc(bd.bank_name || '')}" placeholder="Bank Name (e.g. HDFC Bank)">
+                      <input type="text" id="set_bank_branch_${esc(ent.id)}" class="form-input-admin" value="${esc(bd.branch || '')}" placeholder="Branch (e.g. Boisar West)">
+                      <input type="text" id="set_bank_accname_${esc(ent.id)}" class="form-input-admin" value="${esc(bd.account_name || '')}" placeholder="Account Holder Name">
+                      <input type="text" id="set_bank_accno_${esc(ent.id)}" class="form-input-admin" value="${esc(bd.account_number || '')}" placeholder="Account Number">
+                    </div>
+                    <input type="text" id="set_bank_ifsc_${esc(ent.id)}" class="form-input-admin" style="margin-top:8px;" value="${esc(bd.ifsc || '')}" placeholder="IFSC Code (e.g. HDFC0001234)">
+                  </div>
+
+                  <div style="border-top:1px dashed #e2e8f0; padding-top:8px;">
+                    <label class="form-label-admin">Bill Logo URL or Upload Image</label>
+                    <div style="display:flex; gap:8px; align-items:center;">
+                      <input type="text" id="set_logo_${esc(ent.id)}" class="form-input-admin" value="${esc(ent.logo_url || '')}" placeholder="https://... or upload image">
+                      <label class="btn-admin btn-admin-outline" style="white-space:nowrap; cursor:pointer; margin:0;">
+                        Upload
+                        <input type="file" accept="image/*" style="display:none;" onchange="FinSyncPMS.handleEntityLogoUpload(this, '${esc(ent.id)}')">
+                      </label>
+                    </div>
+                  </div>
+
+                  <button type="submit" class="btn-admin btn-admin-primary" style="margin-top:4px;">
+                    <i class="fa-solid fa-floppy-disk"></i> Save ${esc(ent.prefix)} Settings
+                  </button>
+                </form>
+              `;
+            })
+            .join('')}
+        </div>
+      `;
+    },
+
+    handleEntityLogoUpload(inputEl, entityId) {
+      const file = inputEl.files?.[0];
+      if (!file) return;
+      if (file.size > 400 * 1024) {
+        alert('Please choose a logo image under 400 KB.');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result || '');
+        const urlInput = document.getElementById(`set_logo_${entityId}`);
+        const prevImg = document.getElementById(`pmsLogoPreview_${entityId}`);
+        if (urlInput) urlInput.value = dataUrl;
+        if (prevImg) {
+          prevImg.src = dataUrl;
+          prevImg.style.display = 'block';
+        }
+      };
+      reader.readAsDataURL(file);
+    },
+
+    async saveBillingEntitySettings(e, entityId) {
+      e.preventDefault();
+      try {
+        await this.api('save-billing-entity', 'POST', {
+          id: entityId,
+          name: document.getElementById(`set_name_${entityId}`)?.value,
+          prefix: document.getElementById(`set_prefix_${entityId}`)?.value,
+          state_code: document.getElementById(`set_state_${entityId}`)?.value,
+          gst_enabled: Boolean(document.getElementById(`set_gst_${entityId}`)?.checked),
+          gstin: document.getElementById(`set_gstin_${entityId}`)?.value,
+          upi_id: document.getElementById(`set_upi_${entityId}`)?.value,
+          bank_name: document.getElementById(`set_bank_name_${entityId}`)?.value,
+          branch: document.getElementById(`set_bank_branch_${entityId}`)?.value,
+          account_name: document.getElementById(`set_bank_accname_${entityId}`)?.value,
+          account_number: document.getElementById(`set_bank_accno_${entityId}`)?.value,
+          ifsc: document.getElementById(`set_bank_ifsc_${entityId}`)?.value,
+          logo_url: document.getElementById(`set_logo_${entityId}`)?.value,
+        });
+        this.settingsStatusMsg = `Saved ${entityId} settings!`;
+        await this.ensureLoaded(true);
+      } catch (err) {
+        alert(err.message);
+      }
+    },
   };
 
   window.FinSyncPMS = FinSyncPMS;
@@ -2163,5 +2533,11 @@
       const token = await FinSyncPMS.getToken().catch(() => null);
       if (token) FinSyncPMS.ensureLoaded();
     }, 800);
+
+    setInterval(async () => {
+      if (document.hidden || FinSyncPMS.loading) return;
+      const token = await FinSyncPMS.getToken().catch(() => null);
+      if (token) FinSyncPMS.ensureLoaded(true);
+    }, 30000);
   });
 })();

@@ -72,6 +72,7 @@
       waEdited: false,
       calendarRes: null,
       expandedSections: {},
+      odsSearchQuery: '',
     },
     billing: {
       selectedClientId: null,
@@ -94,6 +95,7 @@
       waEdited: false,
       statusMsg: '',
       playbookModalSheetId: null,
+      odsSearchQuery: '',
     },
 
     async getToken() {
@@ -172,6 +174,99 @@
         if (linked) return linked;
       }
       return sheets[0] || null;
+    },
+
+    normalizeSearchText(val) {
+      return String(val || '')
+        .toLowerCase()
+        .replace(/[-_./]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    },
+
+    matchesQuery(haystack, query) {
+      const normQ = this.normalizeSearchText(query);
+      if (!normQ) return false;
+      const normH = this.normalizeSearchText(haystack);
+      const compactH = normH.replace(/\s+/g, '');
+      const tokens = normQ.split(' ').filter(Boolean);
+      return tokens.every((tok) => normH.includes(tok) || compactH.includes(tok));
+    },
+
+    searchOdsPlaybooks(query) {
+      const q = String(query || '').trim();
+      if (!q) return [];
+      const sheets = this.state?.odsWorkflows || [];
+      const results = [];
+      for (const sheet of sheets) {
+        const sheetMetaMatch = this.matchesQuery(`${sheet.sheet_name} ${sheet.title} ${sheet.note || ''}`, q);
+        for (let sIdx = 0; sIdx < (sheet.sections || []).length; sIdx++) {
+          const sec = sheet.sections[sIdx];
+          const secTitle = sec.title || sec.heading || 'Playbook Section';
+          const secTitleMatch = this.matchesQuery(secTitle, q);
+          const allItems = (sec.items || []).map((it) => (typeof it === 'string' ? it : it?.text || '')).filter(Boolean);
+          const matchedItems = allItems.filter((txt) => this.matchesQuery(txt, q));
+          if (secTitleMatch || matchedItems.length > 0 || (sheetMetaMatch && sIdx < 3)) {
+            results.push({
+              sheet,
+              sectionIndex: sIdx,
+              sectionTitle: secTitle,
+              items: secTitleMatch || sheetMetaMatch ? allItems : matchedItems,
+              allItems,
+              matchedCount: matchedItems.length,
+            });
+          }
+        }
+      }
+      return results.slice(0, 24);
+    },
+
+    renderOdsSearchResultsHtml(query) {
+      const q = String(query || '').trim();
+      if (!q) {
+        return `<p style="margin:8px 0 0; font-size:0.76rem; color:#64748b;">Upar koi bhi topic search karo (e.g. <strong>GSTR 1</strong>, <strong>GSTR 3B</strong>, <strong>26Q</strong>, <strong>PTRC</strong>, <strong>3CD</strong>, <strong>KYC</strong>) — turant uska step-by-step process aur personalized WhatsApp button aa jayega.</p>`;
+      }
+      const hits = this.searchOdsPlaybooks(q);
+      if (hits.length === 0) {
+        return `<p style="margin:10px 0 0; font-size:0.78rem; color:#b91c1c;">"${esc(q)}" ke liye koi ODS playbook step nahi mila. Try: GSTR1, GSTR 3B, TDS, PTRC, Audit, Winman, Tally.</p>`;
+      }
+      return `
+        <div style="margin-top:10px; display:flex; flex-direction:column; gap:10px; max-height:380px; overflow-y:auto; padding-right:4px;">
+          <div style="font-size:0.74rem; font-weight:700; color:#0f172a;">${hits.length} matching playbook section(s) found:</div>
+          ${hits
+            .map(
+              (h) => `
+            <div style="border:1px solid #cbd5e1; border-radius:10px; padding:10px 12px; background:#f8fafc;">
+              <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px;">
+                <div>
+                  <span class="pms-badge pms-badge-dept">Sheet ${h.sheet.sheet_index + 1}: ${esc(h.sheet.sheet_name)}</span>
+                  <strong style="margin-left:6px; font-size:0.84rem; color:#0f172a;">${esc(h.sectionTitle)}</strong>
+                </div>
+                <div style="display:flex; gap:6px;">
+                  <button type="button" class="btn-admin btn-admin-outline" style="padding:4px 9px; font-size:0.72rem;"
+                    onclick="FinSyncPMS.openPlaybookModal('${esc(h.sheet.id)}')">
+                    Full Sheet
+                  </button>
+                  <button type="button" class="btn-admin" style="background:#059669; color:#fff; padding:4px 10px; font-size:0.72rem;"
+                    onclick="FinSyncPMS.loadSearchSectionToWa('${esc(h.sheet.id)}', ${h.sectionIndex})">
+                    <i class="fa-brands fa-whatsapp"></i> Load in Personalized WA
+                  </button>
+                </div>
+              </div>
+              <ul style="margin:8px 0 0; padding-left:18px; font-size:0.76rem; color:#334155; display:flex; flex-direction:column; gap:3px;">
+                ${
+                  h.items.length
+                    ? h.items.slice(0, 10).map((txt) => `<li>${esc(txt)}</li>`).join('')
+                    : `<li style="list-style:none; color:#64748b; margin-left:-14px;">Checklist milestone / header</li>`
+                }
+                ${h.items.length > 10 ? `<li style="list-style:none; color:#2563eb; font-weight:600;">+ ${h.items.length - 10} more steps (click Full Sheet)</li>` : ''}
+              </ul>
+            </div>
+          `
+            )
+            .join('')}
+        </div>
+      `;
     },
 
     buildWaChecklistDraft({ clientName, taskName, sheet, clientType, customItems, dueDate, periodLabel }) {
@@ -636,9 +731,13 @@
           </div>
         `;
       } else {
+        const dQuery = String(this.drawer.odsSearchQuery || '').trim();
         tabBody = `
           <div class="pms-box pms-box-muted">
-            <label class="form-label-admin">Browse All 13 Imported ODS Sheets (1,200 Rows Total)</label>
+            <label class="form-label-admin">Search Across All 13 ODS Playbooks (e.g. GSTR 1, 26Q, PTRC, Audit)</label>
+            <input type="text" class="form-input-admin" placeholder="Search topic or step (e.g. GSTR1, TDS, Tally, OTP)..."
+              value="${esc(dQuery)}" oninput="FinSyncPMS.onDrawerOdsSearchInput(this.value)" style="margin-bottom:10px;">
+            <label class="form-label-admin">Or Browse Sheet (1,200 Rows Total)</label>
             <select class="form-input-admin" onchange="FinSyncPMS.setDrawerOdsSheet(this.value)">
               ${sheets.map((s) => `<option value="${esc(s.id)}" ${activeSheet?.id === s.id ? 'selected' : ''}>Sheet ${s.sheet_index + 1}: ${esc(s.sheet_name)} (${s.raw_row_count} rows)</option>`).join('')}
             </select>
@@ -650,6 +749,10 @@
                   </div>`
                 : ''
             }
+          </div>
+
+          <div id="pmsDrawerOdsSearchResults">
+            ${dQuery ? this.renderDrawerSearchResultsHtml(dQuery, task.id) : ''}
           </div>
 
           ${(activeSheet?.sections || [])
@@ -1747,10 +1850,36 @@
             </div>
             <textarea id="pmsVaultWaBox" rows="6" class="form-input-admin" style="font-family:monospace; font-size:0.74rem; background:#0f172a; color:#6ee7b7;"
               oninput="FinSyncPMS.vault.waDraft=this.value; FinSyncPMS.vault.waEdited=true;">${esc(waDraft)}</textarea>
-            <div style="display:flex; gap:8px; margin-top:8px;">
+            <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">
               <button type="button" class="btn-admin btn-admin-outline" onclick="FinSyncPMS.copyText(document.getElementById('pmsVaultWaBox').value)">Copy</button>
-              <button type="button" class="btn-admin" style="background:#059669; color:#fff;" onclick="FinSyncPMS.queueVaultWa()">Queue via Single-Host Bot</button>
+              <button type="button" class="btn-admin" style="background:#059669; color:#fff;" onclick="FinSyncPMS.queueVaultWa()">
+                <i class="fa-solid fa-robot"></i> Queue via Single-Host Bot
+              </button>
+              <button type="button" class="btn-admin" style="background:#16a34a; color:#fff;" onclick="FinSyncPMS.openVaultWaDirect()">
+                <i class="fa-brands fa-whatsapp"></i> Open WhatsApp
+              </button>
             </div>
+          </div>
+        </div>
+
+        <div class="admin-card">
+          <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
+            <div>
+              <h3 style="margin:0; font-size:1rem;"><i class="fa-solid fa-magnifying-glass" style="color:#2563eb;"></i> Smart Playbook Search &amp; Personalized WhatsApp</h3>
+              <p style="margin:2px 0 0; font-size:0.75rem; color:#64748b;">
+                Koi bhi kaam search karo (e.g. GSTR 1, GSTR 3B, 26Q, PTRC, 3CD) — turant uske steps dikhenge aur ek click mein client ke liye personalized WhatsApp draft banega.
+              </p>
+            </div>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+            <input type="text" id="pmsVaultOdsSearchInput" class="form-input-admin" style="flex:1; min-width:240px;"
+              placeholder="Search e.g. GSTR 1, GSTR 3B, TDS 26Q, PTRC, Audit, Winman, KYC..."
+              value="${esc(this.vault.odsSearchQuery)}"
+              oninput="FinSyncPMS.onVaultOdsSearchInput(this.value)">
+            ${['GSTR 1', 'GSTR 3B', 'TDS 26Q', 'PTRC', '3CD Audit', 'New Client'].map((chip) => `<button type="button" class="btn-admin btn-admin-outline" style="padding:5px 10px; font-size:0.73rem;" onclick="FinSyncPMS.setVaultSearchChip('${chip}')">${chip}</button>`).join('')}
+          </div>
+          <div id="pmsVaultOdsSearchResults">
+            ${this.renderOdsSearchResultsHtml(this.vault.odsSearchQuery)}
           </div>
         </div>
 
@@ -1793,6 +1922,108 @@
       this.vault[key] = val;
       this.vault.waEdited = false;
       this.renderVault();
+    },
+
+    onVaultOdsSearchInput(val) {
+      this.vault.odsSearchQuery = val;
+      const box = document.getElementById('pmsVaultOdsSearchResults');
+      if (box) box.innerHTML = this.renderOdsSearchResultsHtml(val);
+    },
+
+    setVaultSearchChip(term) {
+      this.vault.odsSearchQuery = term;
+      const inp = document.getElementById('pmsVaultOdsSearchInput');
+      if (inp) inp.value = term;
+      this.onVaultOdsSearchInput(term);
+    },
+
+    loadSearchSectionToWa(sheetId, sectionIndex) {
+      const sheet = this.getOdsSheet(sheetId, null);
+      if (!sheet) return;
+      const sec = (sheet.sections || [])[sectionIndex];
+      const clients = this.state?.clients || [];
+      const selectedClient = clients.find((c) => c.id === this.vault.selectedClientId) || clients[0];
+      const secTitle = sec?.title || sec?.heading || sheet.title;
+      const items = (sec?.items || []).map((it) => (typeof it === 'string' ? it : it?.text || '')).filter(Boolean);
+      const draft = this.buildWaChecklistDraft({
+        clientName: selectedClient?.name || 'Valued Client',
+        taskName: secTitle,
+        sheet,
+        clientType: this.vault.clientType,
+        customItems: items.length ? items : undefined,
+      });
+      this.vault.selectedSheetId = sheet.id;
+      this.vault.waDraft = draft;
+      this.vault.waEdited = true;
+      this.renderVault();
+      document.getElementById('pmsVaultWaBox')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    },
+
+    openVaultWaDirect() {
+      const clients = this.state?.clients || [];
+      const selectedClient = clients.find((c) => c.id === this.vault.selectedClientId) || clients[0];
+      const msg = document.getElementById('pmsVaultWaBox')?.value || '';
+      const rawPhone = selectedClient?.phone || prompt(`Enter WhatsApp number for ${selectedClient?.name || 'Client'}:`, '');
+      if (!rawPhone || !msg) return;
+      let digits = String(rawPhone).replace(/\D/g, '');
+      if (digits.length === 10) digits = `91${digits}`;
+      window.open(`https://wa.me/${digits}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+    },
+
+    onDrawerOdsSearchInput(val) {
+      this.drawer.odsSearchQuery = val;
+      const box = document.getElementById('pmsDrawerOdsSearchResults');
+      if (box) box.innerHTML = val.trim() ? this.renderDrawerSearchResultsHtml(val, this.drawer.taskId) : '';
+    },
+
+    renderDrawerSearchResultsHtml(query, taskId) {
+      const hits = this.searchOdsPlaybooks(query);
+      if (hits.length === 0) {
+        return `<div class="pms-box" style="color:#b91c1c; font-size:0.78rem;">"${esc(query)}" ke liye koi playbook step nahi mila.</div>`;
+      }
+      return hits
+        .slice(0, 12)
+        .map(
+          (h) => `
+          <div class="pms-box" style="border-color:#bfdbfe; background:#eff6ff;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+              <div>
+                <span class="pms-badge pms-badge-dept">Sheet ${h.sheet.sheet_index + 1}: ${esc(h.sheet.sheet_name)}</span>
+                <strong style="margin-left:6px; font-size:0.84rem; color:#0f172a;">${esc(h.sectionTitle)}</strong>
+              </div>
+              <button type="button" class="btn-admin" style="background:#059669; color:#fff; padding:4px 10px; font-size:0.72rem;"
+                onclick="FinSyncPMS.useSearchSectionInDrawerWa('${esc(h.sheet.id)}', ${h.sectionIndex}, '${esc(taskId)}')">
+                <i class="fa-brands fa-whatsapp"></i> Use in WA Reminder
+              </button>
+            </div>
+            <ul style="margin:8px 0 0; padding-left:18px; font-size:0.76rem; color:#1e293b; display:flex; flex-direction:column; gap:3px;">
+              ${h.items.slice(0, 8).map((txt) => `<li>${esc(txt)}</li>`).join('')}
+            </ul>
+          </div>
+        `
+        )
+        .join('');
+    },
+
+    useSearchSectionInDrawerWa(sheetId, sectionIndex, taskId) {
+      const task = (this.state?.clientTasks || []).find((t) => t.id === taskId);
+      const sheet = this.getOdsSheet(sheetId, task);
+      if (!task || !sheet) return;
+      const sec = (sheet.sections || [])[sectionIndex];
+      const items = (sec?.items || []).map((it) => (typeof it === 'string' ? it : it?.text || '')).filter(Boolean);
+      this.drawer.odsSheetId = sheet.id;
+      this.drawer.customWaDraft = this.buildWaChecklistDraft({
+        clientName: task.client_name,
+        taskName: sec?.title || sec?.heading || task.task_name,
+        sheet,
+        clientType: this.drawer.clientType,
+        customItems: items.length ? items : undefined,
+        dueDate: task.due_date,
+        periodLabel: task.period_label,
+      });
+      this.drawer.waEdited = true;
+      this.drawer.activeTab = 'sop';
+      this.renderDrawerOverlay();
     },
 
     openPlaybookModal(sheetId) {

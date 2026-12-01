@@ -185,9 +185,14 @@ body {
 
 .client-selector-box {
   background: rgba(255, 255, 255, 0.06);
-  padding: 14px 18px;
-  border-radius: 8px;
+  padding: 16px 18px;
+  border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .client-selector-box label {
@@ -195,19 +200,25 @@ body {
   font-size: 0.76rem;
   color: #94a3b8;
   font-weight: 600;
-  margin-bottom: 6px;
+  margin-bottom: 2px;
   text-transform: uppercase;
 }
 
 .styled-select {
-  padding: 8px 12px;
-  border-radius: 6px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 14px;
+  border-radius: 8px;
   background: #ffffff;
   color: var(--primary-navy);
-  font-weight: 700;
+  font-weight: 600;
   font-size: 0.88rem;
   border: none;
   outline: none;
+}
+
+select.styled-select {
+  font-weight: 700;
   cursor: pointer;
 }
 

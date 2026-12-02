@@ -124,21 +124,25 @@
         const tone = (freq, off, dur) => {
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
-          osc.type = 'sine';
+          osc.type = 'triangle';
           osc.frequency.setValueAtTime(freq, ctx.currentTime + off);
           gain.gain.setValueAtTime(0.001, ctx.currentTime + off);
-          gain.gain.exponentialRampToValueAtTime(0.2, ctx.currentTime + off + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.85, ctx.currentTime + off + 0.02);
           gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + off + dur);
           osc.connect(gain);
           gain.connect(ctx.destination);
           osc.start(ctx.currentTime + off);
           osc.stop(ctx.currentTime + off + dur);
         };
+        const ringBell = () => {
+          tone(880, 0, 0.32);
+          tone(1174.66, 0.16, 0.35);
+          tone(1567.98, 0.32, 0.55);
+        };
         if (ctx.state === 'suspended') {
-          document.addEventListener('click', () => ctx.resume().then(() => { tone(880, 0, 0.25); tone(1174.66, 0.14, 0.38); }), { once: true });
+          document.addEventListener('click', () => ctx.resume().then(ringBell).catch(() => {}), { once: true });
         } else {
-          tone(880, 0, 0.25);
-          tone(1174.66, 0.14, 0.38);
+          ringBell();
         }
       } catch {
         // Ignore browser audio blocks

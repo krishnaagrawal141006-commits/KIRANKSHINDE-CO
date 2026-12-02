@@ -208,28 +208,29 @@
         const playTone = (freq, startOffset, duration) => {
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
-          osc.type = 'sine';
+          osc.type = 'triangle';
           osc.frequency.setValueAtTime(freq, ctx.currentTime + startOffset);
           gain.gain.setValueAtTime(0.001, ctx.currentTime + startOffset);
-          gain.gain.exponentialRampToValueAtTime(0.22, ctx.currentTime + startOffset + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.85, ctx.currentTime + startOffset + 0.02);
           gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + startOffset + duration);
           osc.connect(gain);
           gain.connect(ctx.destination);
           osc.start(ctx.currentTime + startOffset);
           osc.stop(ctx.currentTime + startOffset + duration);
         };
+        const ringBell = () => {
+          playTone(880, 0, 0.32);
+          playTone(1174.66, 0.16, 0.35);
+          playTone(1567.98, 0.32, 0.55);
+        };
         if (ctx.state === 'suspended') {
           const unlock = () => {
-            ctx.resume().then(() => {
-              playTone(880, 0, 0.28);
-              playTone(1174.66, 0.14, 0.42);
-            }).catch(() => {});
+            ctx.resume().then(ringBell).catch(() => {});
             document.removeEventListener('click', unlock);
           };
           document.addEventListener('click', unlock, { once: true });
         } else {
-          playTone(880, 0, 0.28);
-          playTone(1174.66, 0.14, 0.42);
+          ringBell();
         }
       } catch {
         // Ignore audio errors on restricted browsers

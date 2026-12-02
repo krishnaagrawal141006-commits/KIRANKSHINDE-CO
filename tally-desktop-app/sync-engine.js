@@ -22,6 +22,8 @@ class TallySyncEngine extends EventEmitter {
     this.clientVault = new ClientVaultManager();
     this.isRunning = false;
     this.isPaused = false;
+    this.isSyncingQueue = false;
+    this.isHeartbeating = false;
     this.timer = null;
     this.lastReportedTallyStatus = null;
     this.stats = {
@@ -78,7 +80,8 @@ class TallySyncEngine extends EventEmitter {
       });
 
       req.on('error', reject);
-      req.setTimeout(12000, () => {
+      const isLocalTally = url.hostname === '127.0.0.1' || url.hostname === 'localhost';
+      req.setTimeout(isLocalTally ? 30000 : 15000, () => {
         req.destroy();
         reject(new Error('Request timeout'));
       });
@@ -306,6 +309,16 @@ class TallySyncEngine extends EventEmitter {
     }
 
     return `${y}${m}${d}`;
+  }
+
+  getEducationalSafeDate(dateStr, companyInfo) {
+    const startYear = (companyInfo && companyInfo.startingYear && companyInfo.startingYear >= 2000) ? companyInfo.startingYear : 2026;
+    const endYear = (companyInfo && companyInfo.endingYear && companyInfo.endingYear >= 2000) ? companyInfo.endingYear : startYear + 1;
+    const targetMonth = dateStr && dateStr.length >= 6 ? dateStr.slice(4, 6) : '04';
+    const mNum = parseInt(targetMonth, 10);
+    // In Indian FY (Apr..Mar), Jan/Feb/Mar belong to endYear (startYear + 1)
+    const safeYear = mNum >= 1 && mNum <= 3 ? endYear : startYear;
+    return `${safeYear}${targetMonth}01`;
   }
 
   // 4. Generate Voucher XML (Supports Multi-line Items, GST & Optional Proformas)
@@ -547,9 +560,7 @@ class TallySyncEngine extends EventEmitter {
         res.error.toLowerCase().includes('out of range')
     )) {
       this.log('warn', `Retrying with Educational/Period Safe Date (Day 01)...`);
-      const targetYear = (companyInfo && companyInfo.startingYear && companyInfo.startingYear >= 2000) ? companyInfo.startingYear : 2026;
-      const targetMonth = dateStr.length >= 6 ? dateStr.slice(4, 6) : '04';
-      const safeDateStr = `${targetYear}${targetMonth}01`;
+      const safeDateStr = this.getEducationalSafeDate(dateStr, companyInfo);
       if (safeDateStr !== dateStr) {
         res = await this.sendVoucherXml(item, safeDateStr);
       }
@@ -672,30 +683,42 @@ class TallySyncEngine extends EventEmitter {
 
   // 9. Main Cycle & Heartbeat Loop
   async heartbeat() {
-    const tallyStatus = await this.getTallyActiveCompany();
-    this.stats.tallyOnline = tallyStatus.online;
-    this.stats.activeCompany = tallyStatus.company || 'Not Connected';
+    if (this.isSyncingQueue || this.isHeartbeating) return;
+    this.isHeartbeating = true;
+    try {
+      const tallyStatus = await this.getTallyActiveCompany();
+      this.stats.tallyOnline = tallyStatus.online;
+      this.stats.activeCompany = tallyStatus.company || 'Not Connected';
 
-    if (tallyStatus.online !== this.lastReportedTallyStatus) {
-      if (tallyStatus.online) {
-        this.log('success', `🟢 Connected to TallyPrime! Company: "${tallyStatus.company}"`);
-        if (tallyStatus.startingFrom && tallyStatus.endingAt) {
-          this.log('info', `Active Books Period: ${tallyStatus.startingFrom} to ${tallyStatus.endingAt}`);
+      if (tallyStatus.online !== this.lastReportedTallyStatus) {
+        if (tallyStatus.online) {
+          this.log('success', `🟢 Connected to TallyPrime! Company: "${tallyStatus.company}"`);
+          if (tallyStatus.startingFrom && tallyStatus.endingAt) {
+            this.log('info', `Active Books Period: ${tallyStatus.startingFrom} to ${tallyStatus.endingAt}`);
+          }
+        } else {
+          this.log('warn', `🔴 TallyPrime not responding on ${this.config.tallyUrl}. Please ensure Tally is open.`);
         }
-      } else {
-        this.log('warn', `🔴 TallyPrime not responding on ${this.config.tallyUrl}. Please ensure Tally is open.`);
+        this.lastReportedTallyStatus = tallyStatus.online;
       }
-      this.lastReportedTallyStatus = tallyStatus.online;
-    }
 
-    await this.sendHeartbeat(tallyStatus);
-    this.emit('stats-updated', { ...this.stats, isPaused: this.isPaused });
+      await this.sendHeartbeat(tallyStatus);
+      this.emit('stats-updated', { ...this.stats, isPaused: this.isPaused });
+    } finally {
+      this.isHeartbeating = false;
+    }
   }
 
   async pollQueue() {
-    const tallyStatus = await this.getTallyActiveCompany();
-    if (tallyStatus.online && !this.isPaused) {
-      await this.pollSyncQueue(tallyStatus);
+    if (this.isSyncingQueue || this.isPaused) return;
+    this.isSyncingQueue = true;
+    try {
+      const tallyStatus = await this.getTallyActiveCompany();
+      if (tallyStatus.online && !this.isPaused) {
+        await this.pollSyncQueue(tallyStatus);
+      }
+    } finally {
+      this.isSyncingQueue = false;
     }
   }
 
@@ -1015,9 +1038,7 @@ class TallySyncEngine extends EventEmitter {
 
       // Educational / Date Range fallback
       if (errors > 0 || /date|educational|period|year|out of range/i.test(body)) {
-        const targetYear = (companyInfo && companyInfo.startingYear && companyInfo.startingYear >= 2000) ? companyInfo.startingYear : 2026;
-        const targetMonth = dateStr.length >= 6 ? dateStr.slice(4, 6) : '04';
-        const safeDateStr = `${targetYear}${targetMonth}01`;
+        const safeDateStr = this.getEducationalSafeDate(dateStr, companyInfo);
         if (safeDateStr !== dateStr) {
           const safeXml = this.buildBankVoucherXml(tx, safeDateStr, bankLedgerName);
           const safeRes = await this.request(this.config.tallyUrl, {

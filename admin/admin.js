@@ -2309,12 +2309,18 @@ const AdminCRM = {
     }
   },
 
-  // 9. Mobile Sidebar Toggle
+  // 9. Mobile & Desktop Sidebar Toggle
   setupMobileMenu() {
     const toggleBtn = document.getElementById('mobileSidebarToggle');
     const sidebar = document.getElementById('adminSidebar');
     if (toggleBtn && sidebar) {
-      toggleBtn.addEventListener('click', () => sidebar.classList.toggle('active'));
+      toggleBtn.addEventListener('click', () => {
+        if (window.innerWidth <= 900) {
+          sidebar.classList.toggle('active');
+        } else {
+          sidebar.classList.toggle('desktop-collapsed');
+        }
+      });
     }
   },
 

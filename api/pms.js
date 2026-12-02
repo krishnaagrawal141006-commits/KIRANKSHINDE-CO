@@ -644,6 +644,9 @@ module.exports = async function handler(req, res) {
     }
 
     if (action === 'subassign-add' && req.method === 'POST') {
+      if (!actor.isAdmin) {
+        return res.status(403).json({ error: 'Only Admin can split tasks' });
+      }
       const clientTaskId = String(body.clientTaskId || '').trim();
       const title = String(body.title || '').trim();
       if (!clientTaskId || !title) {
@@ -669,10 +672,18 @@ module.exports = async function handler(req, res) {
       const subassignmentId = String(body.subassignmentId || '').trim();
       if (!subassignmentId) return res.status(400).json({ error: 'subassignmentId required' });
       const patch = {};
-      if (body.title !== undefined && String(body.title).trim()) patch.title = String(body.title).trim();
-      if (body.assigneeId !== undefined) patch.assignee_id = body.assigneeId ? String(body.assigneeId) : null;
+      if (actor.isAdmin) {
+        if (body.title !== undefined && String(body.title).trim()) patch.title = String(body.title).trim();
+        if (body.assigneeId !== undefined) patch.assignee_id = body.assigneeId ? String(body.assigneeId) : null;
+        if (body.dueDate !== undefined) patch.due_date = body.dueDate ? String(body.dueDate) : null;
+      } else {
+        const rows = await sbRest(cfg, `task_subassignments?id=eq.${encodeURIComponent(subassignmentId)}&select=id,assignee_id&limit=1`);
+        const existing = Array.isArray(rows) ? rows[0] : null;
+        if (!existing || (actor.employeeId && existing.assignee_id !== actor.employeeId)) {
+          return res.status(403).json({ error: 'Employees can only update their own assigned split parts' });
+        }
+      }
       if (body.status !== undefined && ['Pending', 'In Process', 'Done'].includes(body.status)) patch.status = body.status;
-      if (body.dueDate !== undefined) patch.due_date = body.dueDate ? String(body.dueDate) : null;
       if (body.timeSpentMinutes !== undefined) patch.time_spent_minutes = Math.max(0, Math.round(Number(body.timeSpentMinutes || 0)));
       if (body.remark !== undefined) patch.remark = body.remark ? String(body.remark).trim() : null;
       const updated = await sbRest(cfg, `task_subassignments?id=eq.${encodeURIComponent(subassignmentId)}`, {
@@ -684,6 +695,9 @@ module.exports = async function handler(req, res) {
     }
 
     if (action === 'subassign-delete' && req.method === 'POST') {
+      if (!actor.isAdmin) {
+        return res.status(403).json({ error: 'Only Admin can delete split task parts' });
+      }
       const subassignmentId = String(body.subassignmentId || '').trim();
       if (!subassignmentId) return res.status(400).json({ error: 'subassignmentId required' });
       await sbRest(cfg, `task_subassignments?id=eq.${encodeURIComponent(subassignmentId)}`, {

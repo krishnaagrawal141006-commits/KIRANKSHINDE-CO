@@ -149,6 +149,21 @@
         if (!this.vault.selectedClientId && payload.clients?.length) {
           this.vault.selectedClientId = payload.clients[0].id;
         }
+        if (window.AdminCRM?.state && Array.isArray(payload.employees)) {
+          window.AdminCRM.state.employees = payload.employees.map((e) => ({
+            id: e.id,
+            name: e.name,
+            designation: e.designation || '',
+            email: e.work_email || '',
+            loginId: e.work_email || '',
+            role: e.role || 'employee',
+            permissions: e.permissions || ['Clients', 'Tasks'],
+            incentive: Number(e.incentive || 0),
+            status: e.is_active ? 'Active' : 'Former',
+            accountStatus: e.auth_user_id ? 'Auth Linked' : 'Invite pending',
+          }));
+          window.AdminCRM.renderEmployeesTable?.();
+        }
         this.updateBadges();
         this.renderAll();
       } catch (err) {
@@ -558,9 +573,13 @@
                           <button type="button" class="btn-admin btn-admin-outline" style="flex:1; padding:5px 6px; font-size:0.72rem;" onclick="FinSyncPMS.openHelpDrawer('${esc(t.id)}')">
                             <i class="fa-solid fa-book-open"></i> SOP (${(t.sop_steps || []).length})
                           </button>
-                          <button type="button" class="btn-admin btn-admin-outline" style="padding:5px 8px; font-size:0.72rem; border-color:#c4b5fd; color:#5b21b6;" onclick="FinSyncPMS.openSplitTaskModal('${esc(t.id)}')" title="Divide task into multiple staff parts">
-                            <i class="fa-solid fa-code-branch"></i> Split${(t.subassignments || []).length ? ` (${t.subassignments.length})` : ''}
-                          </button>
+                          ${
+                            isAdminActor && this.rolePreview === 'admin'
+                              ? `<button type="button" class="btn-admin btn-admin-outline" style="padding:5px 8px; font-size:0.72rem; border-color:#c4b5fd; color:#5b21b6;" onclick="FinSyncPMS.openSplitTaskModal('${esc(t.id)}')" title="Divide task into multiple staff parts">
+                                  <i class="fa-solid fa-code-branch"></i> Split${(t.subassignments || []).length ? ` (${t.subassignments.length})` : ''}
+                                </button>`
+                              : ''
+                          }
                           <button type="button" class="btn-admin btn-admin-primary" style="flex:1; padding:5px 6px; font-size:0.72rem;" onclick="FinSyncPMS.openProgressModal('${esc(t.id)}')">
                             <i class="fa-solid fa-pen-to-square"></i> Update
                           </button>
@@ -617,9 +636,13 @@
                         </td>
                         <td>
                           <div style="display:flex; gap:5px;">
-                            <button type="button" class="btn-admin btn-admin-outline" style="padding:4px 8px; font-size:0.72rem; border-color:#c4b5fd; color:#5b21b6;" onclick="FinSyncPMS.openSplitTaskModal('${esc(t.id)}')">
-                              Split${(t.subassignments || []).length ? ` (${t.subassignments.length})` : ''}
-                            </button>
+                            ${
+                              isAdminActor && this.rolePreview === 'admin'
+                                ? `<button type="button" class="btn-admin btn-admin-outline" style="padding:4px 8px; font-size:0.72rem; border-color:#c4b5fd; color:#5b21b6;" onclick="FinSyncPMS.openSplitTaskModal('${esc(t.id)}')">
+                                    Split${(t.subassignments || []).length ? ` (${t.subassignments.length})` : ''}
+                                  </button>`
+                                : ''
+                            }
                             <button type="button" class="btn-admin btn-admin-primary" style="padding:4px 9px; font-size:0.73rem;" onclick="FinSyncPMS.openProgressModal('${esc(t.id)}')">
                               Update
                             </button>

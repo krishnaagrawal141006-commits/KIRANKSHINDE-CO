@@ -629,24 +629,40 @@ window.api?.onWhatsAppVoucherReady((data) => {
   const cName = data.clientName || 'Client';
   const amt = Number(data.amount || 0);
   const vch = data.voucherNo || 'Auto';
+  const vType = data.voucherType || 'Sales';
+  const ledgerName = data.ledgerName || 'Professional Consultancy Fees';
+  const svcDesc = data.serviceDescription || ledgerName;
+  const isBill = Boolean(data.generateInvoicePdf);
 
   // Check if row already exists
   const existing = Array.from(waDispatchTableBody.querySelectorAll('tr')).find(tr => tr.innerText.includes(invId));
   if (!existing) {
     const tr = document.createElement('tr');
     tr.style.animation = 'fadeIn 0.3s ease';
+    const badgeColor = isBill ? '#10b981' : '#f59e0b';
+    const badgeLabel = isBill ? `${vType} (Bill PDF)` : `${vType} (Entry Only)`;
     tr.innerHTML = `
-      <td><strong>${invId}</strong><br><small style="color:#10b981;">Tally #${vch}</small></td>
-      <td><strong>${cName}</strong></td>
+      <td>
+        <strong>${invId}</strong><br>
+        <small style="color:#10b981;">Tally #${vch}</small>
+        <span style="display:inline-block; margin-left:4px; padding:1px 6px; border-radius:4px; font-size:0.68rem; font-weight:700; background:rgba(255,255,255,0.08); color:${badgeColor};">${badgeLabel}</span>
+      </td>
+      <td>
+        <strong>${cName}</strong><br>
+        <small class="row-ledger-label" style="color:#94a3b8;">${ledgerName}</small>
+      </td>
       <td><strong style="color:#fff;">₹ ${amt.toLocaleString('en-IN')}</strong></td>
       <td>
         <input type="text" class="wa-phone-input" placeholder="Enter mobile" style="padding:4px 8px; border-radius:4px; background:rgba(255,255,255,0.08); border:1px solid rgba(255,255,255,0.15); color:#fff; font-size:0.78rem; width:130px;">
       </td>
       <td style="text-align:right; white-space:nowrap;">
-        <button class="btn btn-secondary" onclick="sendInvoiceFromTable('${invId}', '${cName}', ${amt}, '${vch}', this)" style="padding:5px 10px; font-size:0.75rem; background:#10b981; color:#fff; border:none; border-radius:5px; font-weight:700; cursor:pointer;">
-          <i class="fa-brands fa-whatsapp"></i> Send on WhatsApp
+        <button class="btn btn-secondary" onclick="editSyncedRow('${invId}', '${cName.replace(/'/g, "\\'")}', ${amt}, '${vch}', this)" style="padding:5px 8px; font-size:0.75rem; margin-right:4px; border-radius:5px; cursor:pointer;" title="Edit Ledger / Service / Bill">
+          <i class="fa-solid fa-pen"></i> Edit
         </button>
-        <button class="btn btn-secondary" onclick="generatePdfFromTable('${invId}', '${cName}', ${amt}, '${vch}')" style="padding:5px 10px; font-size:0.75rem; margin-left:4px; border-radius:5px; cursor:pointer;" title="Generate & Save Local PDF">
+        <button class="btn btn-secondary" onclick="sendInvoiceFromTable('${invId}', '${cName.replace(/'/g, "\\'")}', ${amt}, '${vch}', this)" style="padding:5px 10px; font-size:0.75rem; background:#10b981; color:#fff; border:none; border-radius:5px; font-weight:700; cursor:pointer;">
+          <i class="fa-brands fa-whatsapp"></i> WhatsApp
+        </button>
+        <button class="btn btn-secondary" onclick="window.api?.generateInvoicePdf({ invoiceId: '${invId}', clientName: '${cName.replace(/'/g, "\\'")}', amount: ${amt}, voucherNo: '${vch}', ledgerName: this.dataset.ledger || '${ledgerName.replace(/'/g, "\\'")}', service: this.dataset.service || '${svcDesc.replace(/'/g, "\\'")}' })" data-ledger="${ledgerName.replace(/"/g, '&quot;')}" data-service="${svcDesc.replace(/"/g, '&quot;')}" style="padding:5px 10px; font-size:0.75rem; margin-left:4px; border-radius:5px; cursor:pointer;" title="Generate & Save Local PDF">
           <i class="fa-solid fa-file-pdf text-rose"></i> PDF
         </button>
       </td>
@@ -654,17 +670,48 @@ window.api?.onWhatsAppVoucherReady((data) => {
     waDispatchTableBody.prepend(tr);
   }
 
-  // If auto-dispatch is checked, generate PDF and open WhatsApp Web immediately!
-  if (chkAutoDispatch && chkAutoDispatch.checked) {
+  // ONLY auto-generate Invoice PDF for real Client Bills (Sales), NOT for Interest/Cashback/Add Funds!
+  if (isBill && chkAutoDispatch && chkAutoDispatch.checked) {
     window.api?.generateInvoicePdf({
       invoiceId: invId,
       clientName: cName,
       amount: amt,
       voucherNo: vch,
-      service: 'Statutory Compliance Fees'
+      ledgerName,
+      service: svcDesc
     });
   }
 });
+
+window.editSyncedRow = async function(invoiceId, clientName, amount, voucherNo, btn) {
+  const tr = btn.closest('tr');
+  const ledgerEl = tr?.querySelector('.row-ledger-label');
+  const pdfBtn = tr?.querySelector('button[data-ledger]');
+  const curLedger = pdfBtn?.dataset.ledger || ledgerEl?.textContent || 'Professional Consultancy Fees';
+  const curService = pdfBtn?.dataset.service || curLedger;
+
+  const newLedger = prompt(`Edit Tally Ledger / Heading for ${clientName} (${invoiceId}):`, curLedger);
+  if (newLedger === null) return;
+  const newService = prompt(`Edit Service / Description on Bill PDF:`, curService);
+  if (newService === null) return;
+
+  if (ledgerEl) ledgerEl.textContent = newLedger.trim() || curLedger;
+  if (pdfBtn) {
+    pdfBtn.dataset.ledger = newLedger.trim() || curLedger;
+    pdfBtn.dataset.service = newService.trim() || curService;
+  }
+
+  if (confirm(`Regenerate Invoice PDF now with "${newLedger.trim()}"?`)) {
+    await window.api?.generateInvoicePdf({
+      invoiceId,
+      clientName,
+      amount,
+      voucherNo,
+      ledgerName: newLedger.trim() || curLedger,
+      service: newService.trim() || curService
+    });
+  }
+};
 
 
 

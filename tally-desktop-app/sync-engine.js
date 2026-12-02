@@ -7,6 +7,7 @@ const http = require('http');
 const https = require('https');
 const EventEmitter = require('events');
 const ClientVaultManager = require('./client-vault');
+const NaraRouterAI = require('./ai-router');
 
 class TallySyncEngine extends EventEmitter {
   constructor(config = {}) {
@@ -20,6 +21,7 @@ class TallySyncEngine extends EventEmitter {
     };
 
     this.clientVault = new ClientVaultManager();
+    this.aiRouter = new NaraRouterAI();
     this.isRunning = false;
     this.isPaused = false;
     this.isSyncingQueue = false;
@@ -512,9 +514,15 @@ class TallySyncEngine extends EventEmitter {
 
   // 6. Inject Voucher into Tally with Auto-Masters and Safe Retry
   async injectVoucherIntoTally(item, companyInfo) {
+    const aiClass = await this.aiRouter.classifyQueueTransactionSmart(item);
+    item._aiClass = aiClass;
+    if (!item.voucher_type || item.voucher_type === 'Sales') {
+      item.voucher_type = aiClass.voucherType || item.voucher_type;
+    }
+
     const party = item.party_ledger || item.client_name || 'Sundry Debtors';
 
-    let serviceDesc = item.service || '';
+    let serviceDesc = item.service || aiClass.serviceDescription || '';
     if (item.narration && item.narration.includes('| JSON:')) {
       try {
         const meta = JSON.parse(item.narration.split('| JSON:')[1].trim());
@@ -527,7 +535,8 @@ class TallySyncEngine extends EventEmitter {
 
     let salesLedger = item.sales_ledger;
     if (!salesLedger || salesLedger === 'Professional Fees Account') {
-      salesLedger = this.mapServiceToTallyLedger(serviceDesc || item.narration);
+      salesLedger = aiClass.ledgerName || this.mapServiceToTallyLedger(serviceDesc || item.narration);
+      item.sales_ledger = salesLedger;
     }
 
     // Collect extra ledgers from metadata if present
@@ -637,7 +646,13 @@ class TallySyncEngine extends EventEmitter {
             sourceId: item.source_id,
             clientName: item.client_name,
             amount: item.amount,
-            voucherNo: tallyRes.voucherNo
+            voucherNo: tallyRes.voucherNo,
+            voucherType: item._aiClass?.voucherType || item.voucher_type || 'Sales',
+            ledgerName: item._aiClass?.ledgerName || item.sales_ledger || 'Professional Consultancy Fees',
+            serviceDescription: item._aiClass?.serviceDescription || item.service || item.narration || '',
+            isClientBill: Boolean(item._aiClass?.isClientBill),
+            generateInvoicePdf: Boolean(item._aiClass?.generateInvoicePdf),
+            aiReason: item._aiClass?.reason || ''
           });
 
           await this.request(updateUrl, {

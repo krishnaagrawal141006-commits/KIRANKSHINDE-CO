@@ -598,10 +598,10 @@ ipcMain.handle('invoice-generate-pdf', async (event, data) => {
         <tr style="height: 180px; vertical-align: top;">
           <td>1</td>
           <td>
-            <strong>Professional Fees Account</strong><br>
-            <span style="color: #444;">${service}</span>
+            <strong>${String(data.ledgerName || 'Professional Consultancy Fees').replace(/</g, '&lt;')}</strong><br>
+            <span style="color: #444;">${String(service).replace(/</g, '&lt;')}</span>
           </td>
-          <td>998231</td>
+          <td>${String(data.sac || '998231').replace(/</g, '&lt;')}</td>
           <td class="amt"><strong>${formattedAmount}</strong></td>
         </tr>
         <tr style="border-top: 1px solid #000; font-weight: 700;">

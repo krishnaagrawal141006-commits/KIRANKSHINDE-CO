@@ -41,120 +41,162 @@
     </div>
 
     <div class="sidebar-menu">
-      <span class="menu-label" style="color: #fbbf24;">FinSync PMS &amp; SOP OS</span>
-      <button class="nav-tab-btn" data-target="tab-pms-board">
-        <i class="fa-solid fa-diagram-project" style="color: #fbbf24;"></i>
-        <span>FinSync Tasks &amp; SOP</span>
-        <span class="nav-counter" id="pmsTaskCounterBadge" style="background: #2563eb;">PMS</span>
-      </button>
+      <div class="menu-group" data-group="pms">
+        <button type="button" class="menu-group-toggle pms-group" onclick="toggleSidebarGroup(this)">
+          <span>FinSync PMS &amp; SOP OS</span>
+          <i class="fa-solid fa-chevron-down menu-group-chevron"></i>
+        </button>
+        <div class="menu-group-body">
+          <button class="nav-tab-btn" data-target="tab-pms-board">
+            <i class="fa-solid fa-diagram-project" style="color: #fbbf24;"></i>
+            <span>FinSync Tasks &amp; SOP</span>
+            <span class="nav-counter" id="pmsTaskCounterBadge" style="background: #2563eb;">PMS</span>
+          </button>
 
-      <button class="nav-tab-btn" data-target="tab-pms-billing">
-        <i class="fa-solid fa-indian-rupee-sign" style="color: #10b981;"></i>
-        <span>Ready to Bill &amp; GST</span>
-        <span class="nav-counter" id="pmsReadyBillBadge" style="background: #059669;">0</span>
-      </button>
+          <button class="nav-tab-btn" data-target="tab-pms-billing">
+            <i class="fa-solid fa-indian-rupee-sign" style="color: #10b981;"></i>
+            <span>Ready to Bill &amp; GST</span>
+            <span class="nav-counter" id="pmsReadyBillBadge" style="background: #059669;">0</span>
+          </button>
 
-      <button class="nav-tab-btn" data-target="tab-pms-team">
-        <i class="fa-solid fa-user-shield" style="color: #8b5cf6;"></i>
-        <span>Team Exit &amp; Recurring</span>
-      </button>
+          <button class="nav-tab-btn" data-target="tab-pms-team">
+            <i class="fa-solid fa-user-shield" style="color: #8b5cf6;"></i>
+            <span>Team Exit &amp; Recurring</span>
+          </button>
 
-      <button class="nav-tab-btn" data-target="tab-pms-vault">
-        <i class="fa-solid fa-book-open" style="color: #38bdf8;"></i>
-        <span>13 ODS Playbooks &amp; Vault</span>
-        <span class="nav-counter" style="background: #0284c7;">13 Sheets</span>
-      </button>
+          <button class="nav-tab-btn" data-target="tab-pms-vault">
+            <i class="fa-solid fa-book-open" style="color: #38bdf8;"></i>
+            <span>13 ODS Playbooks &amp; Vault</span>
+            <span class="nav-counter" style="background: #0284c7;">13 Sheets</span>
+          </button>
 
-      <button class="nav-tab-btn" data-target="tab-pms-settings">
-        <i class="fa-solid fa-sliders" style="color: #f59e0b;"></i>
-        <span>Billing &amp; Firm Settings</span>
-      </button>
+          <button class="nav-tab-btn" data-target="tab-pms-settings">
+            <i class="fa-solid fa-sliders" style="color: #f59e0b;"></i>
+            <span>Billing &amp; Firm Settings</span>
+          </button>
+        </div>
+      </div>
 
-      <span class="menu-label">Practice Control</span>
-      <button class="nav-tab-btn active" data-target="tab-dashboard">
-        <i class="fa-solid fa-chart-pie"></i>
-        <span>Command Center</span>
-      </button>
+      <div class="menu-group" data-group="practice">
+        <button type="button" class="menu-group-toggle" onclick="toggleSidebarGroup(this)">
+          <span>Practice Control</span>
+          <i class="fa-solid fa-chevron-down menu-group-chevron"></i>
+        </button>
+        <div class="menu-group-body">
+          <button class="nav-tab-btn active" data-target="tab-dashboard">
+            <i class="fa-solid fa-chart-pie"></i>
+            <span>Command Center</span>
+          </button>
 
-      <button class="nav-tab-btn" data-target="tab-clients">
-        <i class="fa-solid fa-address-book"></i>
-        <span>Client Directory (350+)</span>
-      </button>
+          <button class="nav-tab-btn" data-target="tab-clients">
+            <i class="fa-solid fa-address-book"></i>
+            <span>Client Directory (350+)</span>
+          </button>
 
-      <button class="nav-tab-btn" data-target="tab-deadlines">
-        <i class="fa-solid fa-calendar-days"></i>
-        <span>Deadline Updates</span>
-      </button>
+          <button class="nav-tab-btn" data-target="tab-deadlines">
+            <i class="fa-solid fa-calendar-days"></i>
+            <span>Deadline Updates</span>
+          </button>
+        </div>
+      </div>
 
-      <span class="menu-label">Workflow & Tasks</span>
-      <button class="nav-tab-btn" data-target="tab-reviewbox">
-        <i class="fa-solid fa-inbox"></i>
-        <span>Review Dropbox</span>
-        <span class="nav-counter" style="background: #f59e0b; display: none;" id="reviewBoxBadge">0 Pending</span>
-      </button>
+      <div class="menu-group" data-group="workflow">
+        <button type="button" class="menu-group-toggle" onclick="toggleSidebarGroup(this)">
+          <span>Workflow &amp; Tasks</span>
+          <i class="fa-solid fa-chevron-down menu-group-chevron"></i>
+        </button>
+        <div class="menu-group-body">
+          <button class="nav-tab-btn" data-target="tab-reviewbox">
+            <i class="fa-solid fa-inbox"></i>
+            <span>Review Dropbox</span>
+            <span class="nav-counter" style="background: #f59e0b; display: none;" id="reviewBoxBadge">0 Pending</span>
+          </button>
 
-      <button class="nav-tab-btn" data-target="tab-compliance">
-        <i class="fa-solid fa-clipboard-check"></i>
-        <span>Compliance & Tasks</span>
-        <span class="nav-counter" id="taskCounterBadge">5 Active</span>
-      </button>
+          <button class="nav-tab-btn" data-target="tab-compliance">
+            <i class="fa-solid fa-clipboard-check"></i>
+            <span>Compliance &amp; Tasks</span>
+            <span class="nav-counter" id="taskCounterBadge">5 Active</span>
+          </button>
 
-      <button class="nav-tab-btn" data-target="tab-documents">
-        <i class="fa-solid fa-file-arrow-up"></i>
-        <span>Docs & Reminders</span>
-        <span class="nav-counter" style="background: #ef4444;" id="docPendingBadge">3 Pending</span>
-      </button>
+          <button class="nav-tab-btn" data-target="tab-documents">
+            <i class="fa-solid fa-file-arrow-up"></i>
+            <span>Docs &amp; Reminders</span>
+            <span class="nav-counter" style="background: #ef4444;" id="docPendingBadge">3 Pending</span>
+          </button>
+        </div>
+      </div>
 
-      <span class="menu-label">Billing & Integrations</span>
-      <button class="nav-tab-btn" data-target="tab-invoices">
-        <i class="fa-solid fa-file-invoice-dollar"></i>
-        <span>Consolidated Billing</span>
-      </button>
+      <div class="menu-group" data-group="billing">
+        <button type="button" class="menu-group-toggle" onclick="toggleSidebarGroup(this)">
+          <span>Billing &amp; Integrations</span>
+          <i class="fa-solid fa-chevron-down menu-group-chevron"></i>
+        </button>
+        <div class="menu-group-body">
+          <button class="nav-tab-btn" data-target="tab-invoices">
+            <i class="fa-solid fa-file-invoice-dollar"></i>
+            <span>Consolidated Billing</span>
+          </button>
 
-      <button class="nav-tab-btn" data-target="tab-tally">
-        <i class="fa-solid fa-receipt"></i>
-        <span>TallyPrime Auto-Sync</span>
-        <span class="nav-counter" id="tallyStatusBadge" style="background: #10b981;">Online</span>
-      </button>
+          <button class="nav-tab-btn" data-target="tab-tally">
+            <i class="fa-solid fa-receipt"></i>
+            <span>TallyPrime Auto-Sync</span>
+            <span class="nav-counter" id="tallyStatusBadge" style="background: #10b981;">Online</span>
+          </button>
 
-      <button class="nav-tab-btn" data-target="tab-bank-converter" style="color: #10b981; font-weight: 700;">
-        <i class="fa-solid fa-file-excel" style="color: #10b981;"></i>
-        <span>Bank PDF to Excel</span>
-        <span class="nav-counter" style="background: #10b981;">NEW</span>
-      </button>
+          <button class="nav-tab-btn" data-target="tab-bank-converter" style="color: #10b981; font-weight: 700;">
+            <i class="fa-solid fa-file-excel" style="color: #10b981;"></i>
+            <span>Bank PDF to Excel</span>
+            <span class="nav-counter" style="background: #10b981;">NEW</span>
+          </button>
 
-      <button class="nav-tab-btn" data-target="tab-gst-recon" style="color: #6366f1; font-weight: 700;">
-        <i class="fa-solid fa-code-compare" style="color: #6366f1;"></i>
-        <span>GSTR-2B vs Tally Recon</span>
-        <span class="nav-counter" style="background: #6366f1;">SMART</span>
-      </button>
+          <button class="nav-tab-btn" data-target="tab-gst-recon" style="color: #6366f1; font-weight: 700;">
+            <i class="fa-solid fa-code-compare" style="color: #6366f1;"></i>
+            <span>GSTR-2B vs Tally Recon</span>
+            <span class="nav-counter" style="background: #6366f1;">SMART</span>
+          </button>
 
-      <button class="nav-tab-btn" data-target="tab-calendar">
-        <i class="fa-solid fa-calendar-check" style="color: #3b82f6;"></i>
-        <span>Google Calendar Sync</span>
-        <span class="nav-counter" style="background: #2563eb;">Live</span>
-      </button>
+          <button class="nav-tab-btn" data-target="tab-calendar">
+            <i class="fa-solid fa-calendar-check" style="color: #3b82f6;"></i>
+            <span>Google Calendar Sync</span>
+            <span class="nav-counter" style="background: #2563eb;">Live</span>
+          </button>
 
-      <button class="nav-tab-btn" data-target="tab-gmb-review">
-        <i class="fa-brands fa-google"></i>
-        <span>Google Business Review</span>
-      </button>
+          <button class="nav-tab-btn" data-target="tab-gmb-review">
+            <i class="fa-brands fa-google"></i>
+            <span>Google Business Review</span>
+          </button>
+        </div>
+      </div>
 
-      <span class="menu-label">Team & Inquiries</span>
-      <button class="nav-tab-btn" data-target="tab-leads">
-        <i class="fa-solid fa-bullhorn"></i>
-        <span>Web Inquiries</span>
-        <span class="nav-counter" id="leadCounterBadge">3 New</span>
-      </button>
+      <div class="menu-group" data-group="team">
+        <button type="button" class="menu-group-toggle" onclick="toggleSidebarGroup(this)">
+          <span>Team &amp; Inquiries</span>
+          <i class="fa-solid fa-chevron-down menu-group-chevron"></i>
+        </button>
+        <div class="menu-group-body">
+          <button class="nav-tab-btn" data-target="tab-leads">
+            <i class="fa-solid fa-bullhorn"></i>
+            <span>Web Inquiries</span>
+            <span class="nav-counter" id="leadCounterBadge">3 New</span>
+          </button>
 
-      <button class="nav-tab-btn" data-target="tab-employees">
-        <i class="fa-solid fa-users-gear"></i>
-        <span>Employees & Team</span>
-      </button>
-      <button class="nav-tab-btn" data-target="tab-team-edit"><i class="fa-solid fa-pen-to-square"></i><span>Our Team — Edit</span></button>
-      <a class="nav-tab-btn" href="calculators.html" style="text-decoration:none"><i class="fa-solid fa-calculator"></i><span>Calculator Hub</span></a>
-
+          <button class="nav-tab-btn" data-target="tab-employees">
+            <i class="fa-solid fa-users-gear"></i>
+            <span>Employees &amp; Team</span>
+          </button>
+          <button class="nav-tab-btn" data-target="tab-team-edit"><i class="fa-solid fa-pen-to-square"></i><span>Our Team — Edit</span></button>
+          <a class="nav-tab-btn" href="calculators.html" style="text-decoration:none"><i class="fa-solid fa-calculator"></i><span>Calculator Hub</span></a>
+        </div>
+      </div>
     </div>
+
+    <script>
+      window.toggleSidebarGroup = function (btn) {
+        const group = btn.closest('.menu-group');
+        if (!group) return;
+        group.classList.toggle('open');
+      };
+    </script>
 
     <div class="sidebar-footer">
       <div class="admin-avatar">CA</div>
@@ -937,7 +979,9 @@
             </table>
           </div>
         </div>
-      </section>`n`n      <!-- ================= 8. GOOGLE CALENDAR SYNC VIEW ================= -->
+      </section>
+
+      <!-- ================= 8. GOOGLE CALENDAR SYNC VIEW ================= -->
       <section class="tab-content" id="tab-calendar">
         <div class="admin-card">
           <div class="admin-card-header">

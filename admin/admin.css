@@ -106,6 +106,63 @@ body {
   font-weight: 700;
 }
 
+.menu-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.menu-group-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: var(--admin-radius);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  color: #cbd5e1;
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 1.1px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.menu-group-toggle:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.menu-group-toggle.pms-group {
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.28);
+  background: rgba(251, 191, 36, 0.07);
+}
+
+.menu-group-chevron {
+  font-size: 0.75rem;
+  transition: transform 0.2s ease;
+}
+
+.menu-group.open .menu-group-chevron {
+  transform: rotate(180deg);
+}
+
+.menu-group-body {
+  display: none;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 0 4px 4px;
+}
+
+.menu-group.open .menu-group-body {
+  display: flex;
+}
+
 .nav-tab-btn {
   display: flex;
   align-items: center;

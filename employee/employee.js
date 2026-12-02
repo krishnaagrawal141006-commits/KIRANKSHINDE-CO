@@ -242,11 +242,10 @@
       const box = document.getElementById('taskTable');
       if (!box || !this.state) return;
       const myId = this.getMyEmployeeId();
-      const scope = document.getElementById('empTaskScope')?.value || 'mine';
       const q = String(document.getElementById('empTaskSearch')?.value || '').trim().toLowerCase();
 
       const rows = (this.state.clientTasks || []).filter((t) => {
-        if (scope === 'mine' && !this.isTaskMine(t)) return false;
+        if (!this.isTaskMine(t)) return false;
         if (q) {
           const hay = `${t.client_name} ${t.task_name} ${t.department_name} ${t.status}`.toLowerCase();
           if (!hay.includes(q)) return false;

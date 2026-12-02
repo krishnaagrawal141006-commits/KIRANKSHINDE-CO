@@ -226,6 +226,28 @@ function verifyOtp(otp, storedHash) {
   return crypto.timingSafeEqual(Buffer.from(digest, 'hex'), Buffer.from(candidate, 'hex'));
 }
 
+function signTimeApproval(cfg, clientTaskId, userId, otpId) {
+  const exp = Date.now() + 15 * 60 * 1000;
+  const payload = `${clientTaskId}:${userId}:${otpId}:${exp}`;
+  const sig = crypto.createHmac('sha256', cfg.serviceKey).update(payload).digest('hex');
+  return Buffer.from(`${payload}:${sig}`).toString('base64url');
+}
+
+function verifyTimeApproval(cfg, token, clientTaskId, userId) {
+  try {
+    const raw = Buffer.from(String(token || ''), 'base64url').toString('utf8');
+    const parts = raw.split(':');
+    if (parts.length !== 5) return false;
+    const [tId, uId, otpId, expStr, sig] = parts;
+    if (tId !== String(clientTaskId) || uId !== String(userId)) return false;
+    if (Date.now() > Number(expStr)) return false;
+    const expected = crypto.createHmac('sha256', cfg.serviceKey).update(`${tId}:${uId}:${otpId}:${expStr}`).digest('hex');
+    return crypto.timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(sig, 'hex'));
+  } catch {
+    return false;
+  }
+}
+
 async function sendOtpEmail(cfg, toEmail, otp, invoiceId, action) {
   const smtpPass = process.env.SMTP_PASS || '';
   const smtpUser = process.env.SMTP_USER || cfg.mailbox;
@@ -382,6 +404,20 @@ async function handleBootstrap(cfg, actor) {
     };
   });
 
+  let pendingTimeOtps = [];
+  if (actor.isAdmin) {
+    try {
+      const nowIso = new Date().toISOString();
+      const otpRows = await sbRest(
+        cfg,
+        `otp_verifications?select=id,target_id,target_email,payload,expires_at,created_at&purpose=eq.manual_time_entry&consumed_at=is.null&expires_at=gt.${encodeURIComponent(nowIso)}&order=created_at.desc`
+      );
+      pendingTimeOtps = Array.isArray(otpRows) ? otpRows : [];
+    } catch {
+      pendingTimeOtps = [];
+    }
+  }
+
   return {
     mode: 'supabase_live',
     actor,
@@ -395,6 +431,7 @@ async function handleBootstrap(cfg, actor) {
     logsByTaskId,
     subassignmentsByTaskId,
     notifications: notificationsRaw || [],
+    pendingTimeOtps,
     invoices,
   };
 }
@@ -624,20 +661,139 @@ module.exports = async function handler(req, res) {
       return res.status(201).json({ task: Array.isArray(inserted) ? inserted[0] : inserted });
     }
 
+    if (action === 'request-time-otp' && req.method === 'POST') {
+      const clientTaskId = String(body.clientTaskId || '').trim();
+      const requestedMinutes = Math.max(1, Math.round(Number(body.requestedMinutes || 0)));
+      if (!clientTaskId) {
+        return res.status(400).json({ error: 'clientTaskId required' });
+      }
+
+      const taskRows = await sbRest(cfg, `client_tasks?id=eq.${encodeURIComponent(clientTaskId)}&select=id,client_id,task_master_id&limit=1`);
+      const tRow = Array.isArray(taskRows) ? taskRows[0] : null;
+      if (!tRow) return res.status(404).json({ error: 'Task not found' });
+
+      const [clRows, tmRows] = await Promise.all([
+        sbRest(cfg, `clients?id=eq.${encodeURIComponent(tRow.client_id)}&select=name&limit=1`).catch(() => []),
+        sbRest(cfg, `tasks_master?id=eq.${tRow.task_master_id}&select=name&limit=1`).catch(() => []),
+      ]);
+      const clientName = (Array.isArray(clRows) && clRows[0]?.name) || tRow.client_id;
+      const taskName = (Array.isArray(tmRows) && tmRows[0]?.name) || 'Compliance Task';
+      const employeeName = actor.employeeName || actor.email || 'Employee';
+
+      const otp = String(crypto.randomInt(100000, 999999));
+      const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+
+      await sbRest(cfg, 'otp_verifications', {
+        method: 'POST',
+        prefer: 'return=minimal',
+        body: {
+          purpose: 'manual_time_entry',
+          target_id: clientTaskId,
+          target_email: cfg.mailbox,
+          otp_hash: hashOtp(otp),
+          payload: {
+            employeeName,
+            employeeEmail: actor.email,
+            clientName,
+            taskName,
+            requestedMinutes,
+            activeOtp: otp,
+          },
+          expires_at: expiresAt,
+          created_by: actor.userId,
+        },
+      });
+
+      const emailRes = await sendOtpEmail(cfg, cfg.mailbox, otp, `${clientName} — ${taskName} (${requestedMinutes}m)`, 'Manual Time Entry Approval').catch(() => ({
+        sent: false,
+        deliveryMode: 'smtp_error',
+      }));
+
+      // Also push high-priority alert to CA Admin Panel
+      await sbRest(cfg, 'admin_notifications', {
+        method: 'POST',
+        prefer: 'return=minimal',
+        body: {
+          kind: 'prior_notice',
+          title: `Manual Time OTP Request: ${employeeName}`,
+          message: `${clientName} — ${taskName} (${requestedMinutes} mins) • Active OTP: ${otp}`,
+          client_id: tRow.client_id,
+          client_name: clientName,
+          is_new_client: false,
+          event_date: new Date().toISOString().slice(0, 10),
+          priority: 0,
+          is_read: false,
+          metadata: { clientTaskId, requestedMinutes, employeeName, activeOtp: otp },
+        },
+      }).catch(() => {});
+
+      return res.status(200).json({
+        ok: true,
+        targetEmail: cfg.mailbox,
+        expiresAt,
+        deliveryMode: emailRes.deliveryMode || 'admin_panel',
+      });
+    }
+
+    if (action === 'verify-time-otp' && req.method === 'POST') {
+      const clientTaskId = String(body.clientTaskId || '').trim();
+      const otp = String(body.otp || '').trim();
+      if (!clientTaskId || !/^\d{6}$/.test(otp)) {
+        return res.status(400).json({ error: 'Valid 6-digit OTP and clientTaskId required' });
+      }
+      const rows = await sbRest(
+        cfg,
+        `otp_verifications?purpose=eq.manual_time_entry&target_id=eq.${encodeURIComponent(clientTaskId)}&consumed_at=is.null&order=created_at.desc&limit=1`
+      );
+      const ch = Array.isArray(rows) ? rows[0] : null;
+      if (!ch) return res.status(400).json({ error: 'No active OTP found. Please request a new OTP.' });
+      if (new Date(ch.expires_at).getTime() < Date.now()) {
+        return res.status(400).json({ error: 'OTP expired (10 min limit). Please request a new OTP.' });
+      }
+      if (!verifyOtp(otp, ch.otp_hash)) {
+        return res.status(400).json({ error: 'Invalid 6-digit OTP.' });
+      }
+
+      await sbRest(cfg, `otp_verifications?id=eq.${ch.id}`, {
+        method: 'PATCH',
+        body: { consumed_at: new Date().toISOString() },
+      });
+
+      const approvalToken = signTimeApproval(cfg, clientTaskId, actor.userId, ch.id);
+      return res.status(200).json({ ok: true, approved: true, approvalToken });
+    }
+
     if (action === 'update-progress' && req.method === 'POST') {
       const clientTaskId = String(body.clientTaskId || '');
       const status = String(body.status || '');
-      const mins = Number(body.timeSpentMinutes || 0);
+      let mins = Number(body.timeSpentMinutes || 0);
       const remark = String(body.remark || '').trim();
+      const entryType = body.entryType === 'MANUAL_OTP_VERIFIED' ? 'MANUAL_OTP_VERIFIED' : 'STOPWATCH';
+      const otpApprovalToken = String(body.otpApprovalToken || '');
+
       if (!clientTaskId || !status || !Number.isFinite(mins) || mins <= 0 || !remark) {
         return res.status(400).json({ error: 'Status, positive time spent (mins), and remark are required' });
       }
+
+      let approvedByOtp = false;
+      if (entryType === 'MANUAL_OTP_VERIFIED') {
+        if (!verifyTimeApproval(cfg, otpApprovalToken, clientTaskId, actor.userId)) {
+          return res.status(403).json({ error: 'Verify CA OTP to save manual/next-day time.' });
+        }
+        approvedByOtp = true;
+      } else {
+        // Hard 8-hour (480 min) cap on Stopwatch entries
+        mins = Math.min(480, Math.round(mins));
+      }
+
       const task = await sbRpc(cfg, 'log_client_task_progress', {
         p_client_task_id: clientTaskId,
         p_user_id: actor.userId,
         p_status: status,
         p_time_spent_minutes: Math.round(mins),
         p_remark: remark,
+        p_entry_type: entryType,
+        p_approved_by_otp: approvedByOtp,
       });
 
       // Notify Admin/CA in real time when employee updates progress or escalates to CA Kiran Shinde Sir

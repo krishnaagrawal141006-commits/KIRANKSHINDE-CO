@@ -324,10 +324,246 @@
       }
     },
 
+    MAX_STOPWATCH_SEC: 8 * 3600, // 8 hours = 28800 seconds = 480 minutes
+    stopwatchInterval: null,
+    modalState: {
+      taskId: null,
+      manualMode: false,
+      otpRequested: false,
+      otpVerified: false,
+      otpApprovalToken: null,
+      appliedFromStopwatch: false,
+    },
+
+    getSwKey(taskId) {
+      return `ks_sw_${taskId}`;
+    },
+
+    loadStopwatchState(taskId) {
+      try {
+        const raw = localStorage.getItem(this.getSwKey(taskId));
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          return {
+            startEpochMs: parsed.startEpochMs || null,
+            accumulatedSec: Number(parsed.accumulatedSec || 0),
+            running: Boolean(parsed.running),
+            expired: Boolean(parsed.expired),
+          };
+        }
+      } catch {
+        // Ignore storage errors
+      }
+      return { startEpochMs: null, accumulatedSec: 0, running: false, expired: false };
+    },
+
+    saveStopwatchState(taskId, st) {
+      try {
+        localStorage.setItem(this.getSwKey(taskId), JSON.stringify(st));
+      } catch {
+        // Ignore storage errors
+      }
+    },
+
+    getElapsedSeconds(st) {
+      let total = Number(st.accumulatedSec || 0);
+      if (st.running && st.startEpochMs) {
+        total += Math.floor((Date.now() - st.startEpochMs) / 1000);
+      }
+      if (total >= this.MAX_STOPWATCH_SEC) return this.MAX_STOPWATCH_SEC;
+      return Math.max(0, total);
+    },
+
+    formatHms(totalSec) {
+      const s = Math.max(0, Math.floor(totalSec));
+      const h = String(Math.floor(s / 3600)).padStart(2, '0');
+      const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+      const sec = String(s % 60).padStart(2, '0');
+      return `${h}:${m}:${sec}`;
+    },
+
+    renderStopwatchAndControls() {
+      const taskId = this.modalState.taskId;
+      if (!taskId) return;
+      const st = this.loadStopwatchState(taskId);
+      const elapsed = this.getElapsedSeconds(st);
+
+      // Enforce 8-hour auto-expiry cap
+      if (elapsed >= this.MAX_STOPWATCH_SEC && !st.expired) {
+        st.running = false;
+        st.startEpochMs = null;
+        st.accumulatedSec = this.MAX_STOPWATCH_SEC;
+        st.expired = true;
+        this.saveStopwatchState(taskId, st);
+        this.modalState.appliedFromStopwatch = true;
+        const minsInp = document.getElementById('empProgMins');
+        if (minsInp) minsInp.value = '480';
+      }
+
+      const disp = document.getElementById('empSwDisplay');
+      const startBtn = document.getElementById('empSwStartPauseBtn');
+      const stopBtn = document.getElementById('empSwStopApplyBtn');
+      const expBadge = document.getElementById('empSwExpiredBadge');
+      const minsInp = document.getElementById('empProgMins');
+      const pills = document.querySelectorAll('.emp-quick-pill');
+      const otpBox = document.getElementById('empManualOtpBox');
+      const manualBtn = document.getElementById('empManualToggleBtn');
+      const saveBtn = document.getElementById('empProgSaveBtn');
+
+      if (disp) disp.textContent = this.formatHms(elapsed);
+      if (expBadge) expBadge.style.display = st.expired ? 'inline-block' : 'none';
+      if (startBtn) {
+        startBtn.disabled = st.expired || this.modalState.manualMode;
+        startBtn.innerHTML = st.running
+          ? '<i class="fa-solid fa-pause"></i> Pause'
+          : '<i class="fa-solid fa-play"></i> Start';
+      }
+      if (stopBtn) {
+        stopBtn.disabled = this.modalState.manualMode || (elapsed === 0 && !st.expired);
+      }
+
+      const canEditManual = this.modalState.manualMode;
+      if (minsInp) {
+        minsInp.readOnly = !canEditManual;
+        minsInp.disabled = !canEditManual && !this.modalState.appliedFromStopwatch;
+        if (st.expired && !canEditManual) minsInp.value = '480';
+      }
+      pills.forEach((p) => {
+        p.disabled = !canEditManual;
+        p.style.opacity = canEditManual ? '1' : '0.45';
+      });
+      if (otpBox) otpBox.style.display = canEditManual ? 'grid' : 'none';
+      if (manualBtn) {
+        manualBtn.style.background = canEditManual ? '#fef3c7' : '#eef2f6';
+        manualBtn.style.color = canEditManual ? '#92400e' : '#172235';
+      }
+      if (saveBtn) {
+        const blockedByOtp = canEditManual && !this.modalState.otpVerified;
+        const blockedByZero = !canEditManual && (!minsInp || Number(minsInp.value || 0) <= 0);
+        saveBtn.disabled = blockedByOtp || blockedByZero;
+        saveBtn.textContent = blockedByOtp
+          ? 'Verify CA OTP to save manual/next-day time'
+          : 'Save Progress';
+      }
+    },
+
+    toggleStopwatch() {
+      const taskId = this.modalState.taskId;
+      if (!taskId || this.modalState.manualMode) return;
+      const st = this.loadStopwatchState(taskId);
+      if (st.expired) return;
+
+      if (st.running) {
+        st.accumulatedSec = this.getElapsedSeconds(st);
+        st.running = false;
+        st.startEpochMs = null;
+      } else {
+        st.running = true;
+        st.startEpochMs = Date.now();
+      }
+      this.saveStopwatchState(taskId, st);
+      this.renderStopwatchAndControls();
+    },
+
+    stopAndApplyStopwatch() {
+      const taskId = this.modalState.taskId;
+      if (!taskId) return;
+      const st = this.loadStopwatchState(taskId);
+      const elapsed = this.getElapsedSeconds(st);
+      st.accumulatedSec = elapsed;
+      st.running = false;
+      st.startEpochMs = null;
+      if (elapsed >= this.MAX_STOPWATCH_SEC) st.expired = true;
+      this.saveStopwatchState(taskId, st);
+
+      const mins = Math.min(480, Math.max(1, Math.round(elapsed / 60)));
+      const minsInp = document.getElementById('empProgMins');
+      if (minsInp) minsInp.value = String(mins);
+      this.modalState.appliedFromStopwatch = true;
+      this.renderStopwatchAndControls();
+    },
+
+    toggleManualMode() {
+      this.modalState.manualMode = !this.modalState.manualMode;
+      if (this.modalState.manualMode) {
+        const minsInp = document.getElementById('empProgMins');
+        if (minsInp && !minsInp.value) minsInp.value = '30';
+      }
+      this.renderStopwatchAndControls();
+    },
+
+    async requestManualTimeOtp() {
+      const taskId = this.modalState.taskId;
+      const requestedMinutes = Number(document.getElementById('empProgMins')?.value || 30);
+      const statusEl = document.getElementById('empOtpStatusMsg');
+      const reqBtn = document.getElementById('empReqOtpBtn');
+      if (!taskId || requestedMinutes <= 0) {
+        alert('Please enter valid minutes first.');
+        return;
+      }
+      if (reqBtn) reqBtn.disabled = true;
+      if (statusEl) statusEl.textContent = 'Sending 6-digit OTP to CA email & Admin Panel...';
+      try {
+        const res = await this.api('request-time-otp', 'POST', { clientTaskId: taskId, requestedMinutes });
+        this.modalState.otpRequested = true;
+        if (statusEl) {
+          statusEl.style.color = '#047857';
+          statusEl.textContent = `OTP sent to ${res.targetEmail || 'CA Email'} & live on CA Admin Panel (valid 10 mins).`;
+        }
+      } catch (err) {
+        if (statusEl) {
+          statusEl.style.color = '#b91c1c';
+          statusEl.textContent = err.message;
+        }
+      } finally {
+        if (reqBtn) reqBtn.disabled = false;
+      }
+    },
+
+    async verifyManualTimeOtp() {
+      const taskId = this.modalState.taskId;
+      const otp = String(document.getElementById('empManualOtpInput')?.value || '').trim();
+      const statusEl = document.getElementById('empOtpStatusMsg');
+      if (!/^\d{6}$/.test(otp)) {
+        alert('Please enter the 6-digit numeric OTP from CA Admin.');
+        return;
+      }
+      try {
+        const res = await this.api('verify-time-otp', 'POST', { clientTaskId: taskId, otp });
+        this.modalState.otpVerified = true;
+        this.modalState.otpApprovalToken = res.approvalToken;
+        if (statusEl) {
+          statusEl.style.color = '#047857';
+          statusEl.textContent = '✅ OTP Verified! You can now Save Progress.';
+        }
+        this.renderStopwatchAndControls();
+      } catch (err) {
+        if (statusEl) {
+          statusEl.style.color = '#b91c1c';
+          statusEl.textContent = err.message;
+        }
+      }
+    },
+
     openUpdateModal(taskId) {
       const task = (this.state?.clientTasks || []).find((t) => t.id === taskId);
       const root = document.getElementById('empOverlayRoot');
       if (!task || !root) return;
+
+      if (this.stopwatchInterval) clearInterval(this.stopwatchInterval);
+      const st = this.loadStopwatchState(task.id);
+      const elapsed = this.getElapsedSeconds(st);
+      const prefilledMins = st.expired ? 480 : elapsed > 0 && !st.running ? Math.max(1, Math.round(elapsed / 60)) : '';
+
+      this.modalState = {
+        taskId: task.id,
+        manualMode: false,
+        otpRequested: false,
+        otpVerified: false,
+        otpApprovalToken: null,
+        appliedFromStopwatch: Boolean(prefilledMins),
+      };
+
       root.innerHTML = `
         <div class="emp-modal-wrap" onclick="if(event.target===this) EmpPortal.closeOverlay()">
           <div class="emp-modal">
@@ -342,15 +578,48 @@
               <div>
                 <label style="font-size:.78rem; font-weight:700;">Stage / Status</label>
                 <select id="empProgStatus" class="emp-input" style="margin-top:4px;">
-                  ${TASK_STATUSES.map((st) => `<option value="${esc(st)}" ${task.status === st ? 'selected' : ''}>${esc(st)}</option>`).join('')}
+                  ${TASK_STATUSES.map((stOpt) => `<option value="${esc(stOpt)}" ${task.status === stOpt ? 'selected' : ''}>${esc(stOpt)}</option>`).join('')}
                 </select>
               </div>
               <div>
                 <label style="font-size:.78rem; font-weight:700;">Time Spent (Minutes) *</label>
-                <div style="display:flex; gap:6px; margin:6px 0;">
-                  ${[15, 30, 45, 60].map((m) => `<button type="button" class="ghost" style="padding:5px 10px;" onclick="document.getElementById('empProgMins').value='${m}'">+${m}m</button>`).join('')}
+
+                <!-- Live Stopwatch Bar -->
+                <div style="margin:6px 0; padding:10px 12px; border:1px solid #cbd5e1; border-radius:10px; background:#f8fafc; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
+                  <div style="display:flex; align-items:center; gap:8px;">
+                    <span id="empSwDisplay" style="font-family:ui-monospace,monospace; font-size:1.05rem; font-weight:800; color:#0f172a;">00:00:00</span>
+                    <span id="empSwExpiredBadge" class="badge badge-red" style="display:none; font-size:.68rem;">Max 8h limit reached (Auto-expired)</span>
+                  </div>
+                  <div style="display:flex; flex-wrap:wrap; gap:6px;">
+                    <button type="button" id="empSwStartPauseBtn" class="primary" style="padding:5px 10px; font-size:.76rem;" onclick="EmpPortal.toggleStopwatch()">
+                      <i class="fa-solid fa-play"></i> Start
+                    </button>
+                    <button type="button" id="empSwStopApplyBtn" class="ghost" style="padding:5px 10px; font-size:.76rem;" onclick="EmpPortal.stopAndApplyStopwatch()">
+                      <i class="fa-solid fa-check"></i> Stop &amp; Apply
+                    </button>
+                    <button type="button" id="empManualToggleBtn" class="ghost" style="padding:5px 10px; font-size:.76rem;" onclick="EmpPortal.toggleManualMode()">
+                      <i class="fa-solid fa-lock"></i> Forgot Timer / Manual Entry
+                    </button>
+                  </div>
                 </div>
-                <input type="number" id="empProgMins" class="emp-input" min="1" value="30" required>
+
+                <div style="display:flex; gap:6px; margin:6px 0;">
+                  ${[15, 30, 45, 60].map((m) => `<button type="button" class="ghost emp-quick-pill" style="padding:5px 10px;" onclick="document.getElementById('empProgMins').value='${m}'">+${m}m</button>`).join('')}
+                </div>
+                <input type="number" id="empProgMins" class="emp-input" min="1" max="480" value="${prefilledMins}" placeholder="Use stopwatch or Manual Entry (OTP)" required>
+
+                <!-- CA / Admin OTP Approval Box (Manual Mode) -->
+                <div id="empManualOtpBox" style="display:none; margin-top:10px; padding:12px; border:1px solid #fcd34d; background:#fffbeb; border-radius:10px; gap:8px;">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <strong style="font-size:.78rem; color:#92400e;"><i class="fa-solid fa-shield-halved"></i> CA / Admin Approval Required (Manual / Next-Day Log)</strong>
+                    <button type="button" id="empReqOtpBtn" class="primary" style="padding:5px 10px; font-size:.74rem; background:#b45309;" onclick="EmpPortal.requestManualTimeOtp()">Request OTP</button>
+                  </div>
+                  <div style="display:flex; gap:8px; align-items:center;">
+                    <input type="text" id="empManualOtpInput" class="emp-input" maxlength="6" placeholder="Enter 6-digit CA OTP" style="letter-spacing:3px; font-weight:700;">
+                    <button type="button" class="primary" style="padding:9px 14px; font-size:.78rem; white-space:nowrap;" onclick="EmpPortal.verifyManualTimeOtp()">Verify OTP</button>
+                  </div>
+                  <div id="empOtpStatusMsg" style="font-size:.74rem; color:#78350f;">Request OTP to send a 6-digit code to CA email &amp; CA Admin Panel.</div>
+                </div>
               </div>
               <div>
                 <label style="font-size:.78rem; font-weight:700;">Mandatory Remark *</label>
@@ -358,23 +627,33 @@
               </div>
               <div style="display:flex; justify-content:flex-end; gap:8px;">
                 <button type="button" class="ghost" onclick="EmpPortal.closeOverlay()">Cancel</button>
-                <button type="submit" class="primary">Save Progress</button>
+                <button type="submit" id="empProgSaveBtn" class="primary">Save Progress</button>
               </div>
             </form>
           </div>
         </div>
       `;
+
+      this.renderStopwatchAndControls();
+      this.stopwatchInterval = setInterval(() => this.renderStopwatchAndControls(), 1000);
     },
 
     async submitProgress(e, clientTaskId) {
       e.preventDefault();
+      if (this.modalState.manualMode && !this.modalState.otpVerified) {
+        alert('Verify CA OTP to save manual/next-day time.');
+        return;
+      }
       try {
         await this.api('update-progress', 'POST', {
           clientTaskId,
           status: document.getElementById('empProgStatus').value,
           timeSpentMinutes: Number(document.getElementById('empProgMins').value || 0),
           remark: document.getElementById('empProgRemark').value.trim(),
+          entryType: this.modalState.manualMode ? 'MANUAL_OTP_VERIFIED' : 'STOPWATCH',
+          otpApprovalToken: this.modalState.otpApprovalToken,
         });
+        try { localStorage.removeItem(this.getSwKey(clientTaskId)); } catch {}
         this.closeOverlay();
         await this.refresh();
       } catch (err) {
@@ -431,6 +710,10 @@
     },
 
     closeOverlay() {
+      if (this.stopwatchInterval) {
+        clearInterval(this.stopwatchInterval);
+        this.stopwatchInterval = null;
+      }
       const root = document.getElementById('empOverlayRoot');
       if (root) root.innerHTML = '';
     },

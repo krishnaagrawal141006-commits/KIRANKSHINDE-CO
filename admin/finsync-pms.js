@@ -499,6 +499,37 @@
           </div>
         </div>
 
+        ${
+          isAdminActor && (this.state.pendingTimeOtps || []).length > 0
+            ? `<div class="pms-box" style="margin-bottom:12px; border:1px solid #f59e0b; background:#fffbeb;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+                  <strong style="font-size:0.88rem; color:#92400e;"><i class="fa-solid fa-key"></i> Live Manual / Next-Day Time OTP Requests (${this.state.pendingTimeOtps.length})</strong>
+                  <span style="font-size:0.74rem; color:#b45309;">Share 6-digit OTP with staff after verification</span>
+                </div>
+                <div style="display:grid; gap:8px; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr));">
+                  ${this.state.pendingTimeOtps
+                    .map((o) => {
+                      const p = o.payload || {};
+                      const expTime = new Date(o.expires_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+                      return `
+                        <div style="background:#ffffff; border:1px solid #fde68a; border-radius:8px; padding:10px 12px; display:flex; justify-content:space-between; align-items:center; gap:10px;">
+                          <div>
+                            <strong style="font-size:0.82rem; color:#0f172a;">${esc(p.employeeName || 'Employee')}</strong>
+                            <div style="font-size:0.74rem; color:#475569;">${esc(p.clientName || '')} — ${esc(p.taskName || 'Task')}</div>
+                            <div style="font-size:0.72rem; color:#b45309; font-weight:700;">Requested: ${Number(p.requestedMinutes || 0)} mins • Exp: ${esc(expTime)}</div>
+                          </div>
+                          <div style="text-align:right;">
+                            <span style="display:inline-block; font-family:monospace; font-size:1.15rem; font-weight:800; letter-spacing:2px; background:#0f172a; color:#fbbf24; padding:4px 10px; border-radius:6px;">${esc(p.activeOtp || '------')}</span>
+                          </div>
+                        </div>
+                      `;
+                    })
+                    .join('')}
+                </div>
+              </div>`
+            : ''
+        }
+
         <div class="pms-filters-bar">
           <input type="text" class="form-input-admin" style="max-width:240px;" placeholder="Search client, service, remark..."
             value="${esc(this.board.search)}" oninput="FinSyncPMS.setFilter('search', this.value)">
@@ -1251,6 +1282,11 @@
                                   <strong style="font-size:0.82rem; color:#0f172a;">${esc(l.actor_name || 'Staff')}</strong>
                                   <span class="pms-badge" style="background:${isCa ? '#fef3c7' : '#dbeafe'}; color:${isCa ? '#92400e' : '#1e40af'};">${esc(l.status)}</span>
                                   <span class="pms-badge" style="background:#dcfce7; color:#166534;">+${Number(l.time_spent_minutes || 0)} mins</span>
+                                  ${
+                                    l.entry_type === 'MANUAL_OTP_VERIFIED'
+                                      ? `<span class="pms-badge" style="background:#fef3c7; color:#92400e;">MANUAL OTP VERIFIED</span>`
+                                      : `<span class="pms-badge" style="background:#f1f5f9; color:#475569;">STOPWATCH</span>`
+                                  }
                                 </div>
                                 <span style="font-size:0.74rem; color:#64748b; font-family:monospace;">${esc(dateStr)} • ${esc(timeStr)}</span>
                               </div>
@@ -2669,6 +2705,7 @@
               .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'task_logs' }, () => FinSyncPMS.ensureLoaded(true))
               .on('postgres_changes', { event: '*', schema: 'public', table: 'task_subassignments' }, () => FinSyncPMS.ensureLoaded(true))
               .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'admin_notifications' }, () => FinSyncPMS.ensureLoaded(true))
+              .on('postgres_changes', { event: '*', schema: 'public', table: 'otp_verifications' }, () => FinSyncPMS.ensureLoaded(true))
               .subscribe();
           }
         } catch {

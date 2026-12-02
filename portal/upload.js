@@ -187,6 +187,65 @@ document.addEventListener('DOMContentLoaded', () => {
       localStorage.setItem('ks_tasks', JSON.stringify(workflowTasks));
       localStorage.setItem('ks_pending_docs', JSON.stringify(workflowDocs));
 
+      // Direct Browser-to-OneDrive Chunked Upload (supports 10MB - 100MB+ per file)
+      const submitBtn = uploadForm.querySelector('button[type="submit"]');
+      const origBtnHtml = submitBtn ? submitBtn.innerHTML : '';
+      const uploadedFiles = [];
+      if (queuedFiles.length > 0) {
+        const CHUNK_SIZE = 327680 * 10; // 3.125 MB (exact multiple of 320 KiB required by OneDrive)
+        for (let fIdx = 0; fIdx < queuedFiles.length; fIdx++) {
+          const file = queuedFiles[fIdx];
+          if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Uploading ${fIdx + 1}/${queuedFiles.length}: ${file.name}...`;
+          }
+          try {
+            const sessRes = await fetch('/api/pms?action=onedrive-upload-session', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ clientName, category, period, fileName: file.name }),
+            });
+            const sess = await sessRes.json().catch(() => ({}));
+            if (sess.configured && sess.uploadUrl) {
+              let driveItem = null;
+              let offset = 0;
+              while (offset < file.size) {
+                const end = Math.min(offset + CHUNK_SIZE, file.size);
+                const chunk = file.slice(offset, end);
+                const putRes = await fetch(sess.uploadUrl, {
+                  method: 'PUT',
+                  headers: {
+                    'Content-Length': String(chunk.size),
+                    'Content-Range': `bytes ${offset}-${end - 1}/${file.size}`,
+                  },
+                  body: chunk,
+                });
+                const putData = await putRes.json().catch(() => ({}));
+                if (!putRes.ok && putRes.status !== 202) {
+                  throw new Error(putData.error?.message || `OneDrive upload failed (${putRes.status})`);
+                }
+                if (putData.id || putData.webUrl) driveItem = putData;
+                offset = end;
+              }
+              uploadedFiles.push({
+                name: file.name,
+                size: file.size,
+                storage: 'onedrive',
+                path: sess.drivePath,
+                webUrl: driveItem?.webUrl || '',
+                downloadUrl: driveItem?.['@microsoft.graph.downloadUrl'] || driveItem?.webUrl || '',
+              });
+            }
+          } catch (odErr) {
+            console.warn('OneDrive direct upload skipped/failed:', odErr);
+          }
+        }
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = origBtnHtml;
+        }
+      }
+
       // Generate Receipt
       const receiptId = `RCPT-${Math.floor(100000 + Math.random() * 900000)}`;
 
@@ -203,6 +262,7 @@ document.addEventListener('DOMContentLoaded', () => {
             period,
             receiptId,
             files: queuedFiles.length ? queuedFiles.map((f) => f.name) : [firstFileName],
+            uploadedFiles,
           }),
         });
       } catch (syncErr) {
@@ -226,7 +286,13 @@ document.addEventListener('DOMContentLoaded', () => {
         <p><strong>Uploaded At:</strong> ${timeStr}</p>
         <p><strong>Category:</strong> ${category} (${period})</p>
         <p><strong>Files Stored:</strong> ${fileCount} file(s) — <em>${firstFileName}</em></p>
-        <p><strong>Storage:</strong> <code style="font-size: 0.72rem;">${location.hostname === 'localhost' ? `storage/clients/${clientIdForWorkflow}/received/` : 'Configured cloud storage after deployment'}</code></p>
+        <p><strong>Storage:</strong> <code style="font-size: 0.72rem;">${
+          uploadedFiles.length > 0
+            ? `OneDrive Cloud Vault (${uploadedFiles[0].path})`
+            : location.hostname === 'localhost'
+              ? `storage/clients/${clientIdForWorkflow}/received/`
+              : 'Configured cloud storage after deployment'
+        }</code></p>
         <p style="color: #16a34a; font-weight: 700; margin-top: 8px;"><i class="fa-solid fa-circle-check"></i> Dispatched to CA Kiran Shinde & Co. Audit Desk</p>
       `;
 

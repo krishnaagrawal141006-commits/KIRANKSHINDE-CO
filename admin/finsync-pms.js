@@ -2335,6 +2335,22 @@
                               ? `<div style="margin-top:6px; font-size:0.72rem; color:#64748b;">Phone: <strong>${esc(n.metadata.phone)}</strong>${n.metadata.email ? ` • Email: ${esc(n.metadata.email)}` : ''}</div>`
                               : ''
                           }
+                          ${
+                            Array.isArray(n.metadata?.uploadedFiles) && n.metadata.uploadedFiles.length > 0
+                              ? `<div style="margin-top:8px; display:flex; flex-wrap:wrap; gap:6px;">
+                                  ${n.metadata.uploadedFiles
+                                    .map((uf) => {
+                                      const href = uf.downloadUrl || uf.webUrl || '';
+                                      return href
+                                        ? `<a href="${esc(href)}" target="_blank" rel="noopener" class="btn-admin btn-admin-outline" style="padding:3px 9px; font-size:0.72rem; text-decoration:none; border-color:#93c5fd; color:#1d4ed8;">
+                                            <i class="fa-solid fa-cloud-arrow-down"></i> ${esc(uf.name || 'Download File')}
+                                          </a>`
+                                        : `<span class="pms-badge">${esc(uf.name || 'File')}</span>`;
+                                    })
+                                    .join('')}
+                                </div>`
+                              : ''
+                          }
                         </div>
                       `;
                       })

@@ -76,14 +76,22 @@ async function resolveActor(req, cfg) {
   const user = await check.json();
   const email = String(user.email || '').toLowerCase();
   let dbRole = String(user.user_metadata?.role || 'employee').toLowerCase();
+  let empProfile = null;
 
   try {
-    const empRows = await sbRest(
+    let empRows = await sbRest(
       cfg,
-      `employees?select=role,is_active&auth_user_id=eq.${encodeURIComponent(user.id)}&limit=1`
+      `employees?select=id,name,designation,work_email,role,is_active&auth_user_id=eq.${encodeURIComponent(user.id)}&limit=1`
     );
-    if (Array.isArray(empRows) && empRows[0]?.role) {
-      dbRole = String(empRows[0].role).toLowerCase();
+    if ((!Array.isArray(empRows) || empRows.length === 0) && email) {
+      empRows = await sbRest(
+        cfg,
+        `employees?select=id,name,designation,work_email,role,is_active&work_email=eq.${encodeURIComponent(email)}&limit=1`
+      );
+    }
+    if (Array.isArray(empRows) && empRows[0]) {
+      empProfile = empRows[0];
+      if (empProfile.role) dbRole = String(empProfile.role).toLowerCase();
     }
   } catch {
     // Fallback cleanly to metadata / admin allowlist
@@ -97,6 +105,9 @@ async function resolveActor(req, cfg) {
     userId: user.id,
     email,
     role: isAdmin ? 'admin' : dbRole || 'employee',
+    employeeId: empProfile?.id || null,
+    employeeName: empProfile?.name || user.user_metadata?.name || email.split('@')[0],
+    designation: empProfile?.designation || (isAdmin ? 'Partner / Admin' : 'CA Staff'),
   };
 }
 
@@ -390,6 +401,78 @@ module.exports = async function handler(req, res) {
   const body = parseBody(req);
   const action = String(req.query.action || body.action || 'bootstrap').trim();
 
+  if (action === 'onedrive-upload-session' && req.method === 'POST') {
+    const clientIdOd = process.env.ONEDRIVE_CLIENT_ID || '';
+    const clientSecretOd = process.env.ONEDRIVE_CLIENT_SECRET || '';
+    const refreshTokenOd = process.env.ONEDRIVE_REFRESH_TOKEN || '';
+    const rootFolder = (process.env.ONEDRIVE_ROOT_FOLDER || 'CA_Client_Vault').replace(/^\/+|\/+$/g, '');
+    if (!clientIdOd || !clientSecretOd || !refreshTokenOd) {
+      return res.status(200).json({ configured: false });
+    }
+    try {
+      const tokenRes = await fetch('https://login.microsoftonline.com/common/oauth2/v2.0/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: clientIdOd,
+          client_secret: clientSecretOd,
+          refresh_token: refreshTokenOd,
+          grant_type: 'refresh_token',
+          scope: 'Files.ReadWrite offline_access',
+        }),
+      });
+      const tokenData = await tokenRes.json().catch(() => ({}));
+      if (!tokenRes.ok || !tokenData.access_token) {
+        return res.status(500).json({ error: tokenData.error_description || 'OneDrive token refresh failed' });
+      }
+
+      const safeSeg = (v, fallback) =>
+        String(v || fallback)
+          .trim()
+          .replace(/[<>:"/\\|?*]/g, '_')
+          .replace(/\s+/g, '_')
+          .slice(0, 80) || fallback;
+
+      const clientSeg = safeSeg(body.clientName, 'Portal_Client');
+      const fy = `FY_${getIndianFyCode()}`;
+      const catSeg = safeSeg(body.category, 'General_Documents');
+      const fileName = String(body.fileName || `Document_${Date.now()}.pdf`)
+        .replace(/[<>:"/\\|?*]/g, '_')
+        .slice(0, 120);
+
+      const drivePath = `${rootFolder}/${clientSeg}/${fy}/${catSeg}/${fileName}`;
+      const encodedPath = drivePath.split('/').map(encodeURIComponent).join('/');
+      const sessRes = await fetch(
+        `https://graph.microsoft.com/v1.0/me/drive/root:/${encodedPath}:/createUploadSession`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${tokenData.access_token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            item: {
+              '@microsoft.graph.conflictBehavior': 'rename',
+              name: fileName,
+            },
+          }),
+        }
+      );
+      const sessData = await sessRes.json().catch(() => ({}));
+      if (!sessRes.ok || !sessData.uploadUrl) {
+        return res.status(500).json({ error: sessData.error?.message || 'Failed to create OneDrive upload session' });
+      }
+      return res.status(200).json({
+        configured: true,
+        uploadUrl: sessData.uploadUrl,
+        drivePath,
+        fileName,
+      });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  }
+
   if (action === 'portal-upload' && req.method === 'POST') {
     try {
       const clientName = String(body.clientName || '').trim();
@@ -399,6 +482,7 @@ module.exports = async function handler(req, res) {
       const period = String(body.period || '').trim();
       const receiptId = String(body.receiptId || `RCPT-${Date.now()}`).trim();
       const files = Array.isArray(body.files) ? body.files.map((f) => String(f)) : [];
+      const uploadedFiles = Array.isArray(body.uploadedFiles) ? body.uploadedFiles : [];
       if (!clientName || !phone) {
         return res.status(400).json({ error: 'clientName and phone required' });
       }
@@ -446,7 +530,7 @@ module.exports = async function handler(req, res) {
           event_date: todayIso,
           priority: 1,
           is_read: false,
-          metadata: { receiptId, phone, email, category, period, files },
+          metadata: { receiptId, phone, email, category, period, files, uploadedFiles },
         },
       });
 

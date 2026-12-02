@@ -158,6 +158,7 @@ const VALID_STATUS_MAP = {
   'pending from client': 'Pending from Client',
   'pending from department': 'Pending from Department',
   'pending for approval': 'Pending for Approval',
+  'pending by ca kiran shinde sir': 'Pending by CA Kiran Shinde Sir',
   completed: 'Completed',
 };
 
@@ -333,10 +334,17 @@ async function handleBootstrap(cfg, actor) {
     };
   });
 
+  const empByAuthId = new Map(
+    normalizedEmployees.filter((e) => e.auth_user_id).map((e) => [e.auth_user_id, e])
+  );
   const logsByTaskId = {};
   for (const log of taskLogsRaw || []) {
+    const actorEmp = log.user_id ? empByAuthId.get(log.user_id) : undefined;
     logsByTaskId[log.client_task_id] = logsByTaskId[log.client_task_id] || [];
-    logsByTaskId[log.client_task_id].push(log);
+    logsByTaskId[log.client_task_id].push({
+      ...log,
+      actor_name: actorEmp?.name || log.actor_name || 'Staff / CA',
+    });
   }
 
   const recurrenceTemplates = (recurrenceRaw || []).map((r) => ({
@@ -631,6 +639,41 @@ module.exports = async function handler(req, res) {
         p_time_spent_minutes: Math.round(mins),
         p_remark: remark,
       });
+
+      // Notify Admin/CA in real time when employee updates progress or escalates to CA Kiran Shinde Sir
+      try {
+        const isCaPending = status === 'Pending by CA Kiran Shinde Sir' || status === 'Pending for Approval';
+        if (isCaPending || !actor.isAdmin) {
+          const [clRow, tmRow] = await Promise.all([
+            task?.client_id ? sbRest(cfg, `clients?id=eq.${encodeURIComponent(task.client_id)}&select=name&limit=1`).catch(() => []) : [],
+            task?.task_master_id ? sbRest(cfg, `tasks_master?id=eq.${task.task_master_id}&select=name&limit=1`).catch(() => []) : [],
+          ]);
+          const clName = (Array.isArray(clRow) && clRow[0]?.name) || task?.client_id || 'Client';
+          const tmName = (Array.isArray(tmRow) && tmRow[0]?.name) || 'Compliance Task';
+          const who = actor.employeeName || actor.email || 'Employee';
+          await sbRest(cfg, 'admin_notifications', {
+            method: 'POST',
+            prefer: 'return=minimal',
+            body: {
+              kind: isCaPending ? 'prior_notice' : 'system',
+              title: isCaPending
+                ? `CA Action Required: ${who} -> ${clName}`
+                : `Work Update: ${who} -> ${clName}`,
+              message: `${tmName} • Status: ${status} (+${Math.round(mins)}m) • Remark: ${remark}`,
+              client_id: task?.client_id || null,
+              client_name: clName,
+              is_new_client: false,
+              event_date: new Date().toISOString().slice(0, 10),
+              priority: isCaPending ? 0 : 1,
+              is_read: false,
+              metadata: { clientTaskId, status, timeSpentMinutes: Math.round(mins), updatedBy: who },
+            },
+          });
+        }
+      } catch {
+        // Non-blocking notification insert
+      }
+
       return res.status(200).json({ task });
     }
 

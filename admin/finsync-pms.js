@@ -12,6 +12,7 @@
     'Pending from Client',
     'Pending from Department',
     'Pending for Approval',
+    'Pending by CA Kiran Shinde Sir',
     'Completed',
   ];
 
@@ -584,6 +585,9 @@
                             <i class="fa-solid fa-pen-to-square"></i> Update
                           </button>
                         </div>
+                        <button type="button" class="btn-admin btn-admin-outline" style="width:100%; padding:5px 8px; font-size:0.72rem; margin-top:4px; border-color:#cbd5e1; color:#0f172a; background:#f8fafc;" onclick="FinSyncPMS.openViewStatusModal('${esc(t.id)}')">
+                          <i class="fa-solid fa-clock-rotate-left"></i> View Status (${(this.state.logsByTaskId?.[t.id] || []).length} Updates)
+                        </button>
                       </div>
                     `
                         )
@@ -643,6 +647,9 @@
                                   </button>`
                                 : ''
                             }
+                            <button type="button" class="btn-admin btn-admin-outline" style="padding:4px 8px; font-size:0.72rem;" onclick="FinSyncPMS.openViewStatusModal('${esc(t.id)}')">
+                              View Status (${(this.state.logsByTaskId?.[t.id] || []).length})
+                            </button>
                             <button type="button" class="btn-admin btn-admin-primary" style="padding:4px 9px; font-size:0.73rem;" onclick="FinSyncPMS.openProgressModal('${esc(t.id)}')">
                               Update
                             </button>
@@ -1177,6 +1184,87 @@
       } catch (err) {
         alert(err.message);
       }
+    },
+
+    openViewStatusModal(taskId) {
+      const task = (this.state?.clientTasks || []).find((t) => t.id === taskId);
+      const overlay = document.getElementById('pmsOverlayRoot');
+      if (!task || !overlay) return;
+      const logs = this.state?.logsByTaskId?.[task.id] || [];
+      const subs = task.subassignments || [];
+
+      overlay.innerHTML = `
+        <div class="admin-modal-overlay active" style="z-index:12000;" onclick="if(event.target===this) FinSyncPMS.closeOverlay()">
+          <div class="admin-modal" style="max-width:680px; width:96%;">
+            <div class="modal-header">
+              <div>
+                <h3 style="margin:0;"><i class="fa-solid fa-clock-rotate-left" style="color:#2563eb;"></i> View Status &amp; Employee Work Log</h3>
+                <small style="color:#64748b;">${esc(task.client_name)} — ${esc(task.task_name)}</small>
+              </div>
+              <button type="button" class="modal-close-btn" onclick="FinSyncPMS.closeOverlay()">&times;</button>
+            </div>
+            <div class="modal-body" style="display:flex; flex-direction:column; gap:14px; max-height:76vh; overflow-y:auto;">
+              <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; background:#f8fafc; padding:12px; border-radius:10px; border:1px solid #e2e8f0;">
+                <div><span style="font-size:0.7rem; color:#64748b; display:block;">CURRENT STAGE</span><strong style="font-size:0.84rem; color:${task.status === 'Pending by CA Kiran Shinde Sir' ? '#b45309' : '#0f172a'};">${esc(task.status)}</strong></div>
+                <div><span style="font-size:0.7rem; color:#64748b; display:block;">PRIMARY ASSIGNEE</span><strong style="font-size:0.84rem;">${esc(task.assignee_name)}</strong></div>
+                <div><span style="font-size:0.7rem; color:#64748b; display:block;">TOTAL TIME LOGGED</span><strong style="font-size:0.84rem; color:#059669;">${formatMins(task.time_spent_minutes)}</strong></div>
+                <div><span style="font-size:0.7rem; color:#64748b; display:block;">DUE DATE</span><strong style="font-size:0.84rem;">${esc(task.due_date || 'Not set')}</strong></div>
+              </div>
+
+              ${
+                subs.length > 0
+                  ? `<div style="border:1px solid #e2e8f0; border-radius:10px; padding:10px 12px;">
+                      <strong style="font-size:0.82rem; color:#5b21b6;">Split Task Parts (${subs.filter((s) => s.status === 'Done').length}/${subs.length} Done)</strong>
+                      <div style="margin-top:8px; display:flex; flex-direction:column; gap:6px;">
+                        ${subs
+                          .map(
+                            (sa) => `
+                          <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.78rem; padding:6px 8px; background:#f8fafc; border-radius:6px;">
+                            <span><strong>${esc(sa.title)}</strong> (${esc(sa.assignee_name || 'Unassigned')})</span>
+                            <span class="pms-badge" style="background:${sa.status === 'Done' ? '#dcfce7' : '#ede9fe'}; color:${sa.status === 'Done' ? '#166534' : '#5b21b6'};">${esc(sa.status)}</span>
+                          </div>
+                        `
+                          )
+                          .join('')}
+                      </div>
+                    </div>`
+                  : ''
+              }
+
+              <div>
+                <strong style="font-size:0.86rem; color:#0f172a;">Date-Wise Employee Progress Updates (${logs.length})</strong>
+                <div style="margin-top:8px; display:flex; flex-direction:column; gap:8px;">
+                  ${
+                    logs.length === 0
+                      ? `<p style="font-size:0.8rem; color:#64748b; padding:14px; border:1px dashed #cbd5e1; border-radius:8px; text-align:center;">Abhi tak koi employee update log nahi hua hai.</p>`
+                      : logs
+                          .map((l) => {
+                            const dt = new Date(l.created_at);
+                            const dateStr = dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+                            const timeStr = dt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+                            const isCa = l.status === 'Pending by CA Kiran Shinde Sir';
+                            return `
+                            <div style="border-left:4px solid ${isCa ? '#d97706' : '#2563eb'}; background:${isCa ? '#fffbeb' : '#f8fafc'}; padding:10px 12px; border-radius:0 8px 8px 0;">
+                              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                  <strong style="font-size:0.82rem; color:#0f172a;">${esc(l.actor_name || 'Staff')}</strong>
+                                  <span class="pms-badge" style="background:${isCa ? '#fef3c7' : '#dbeafe'}; color:${isCa ? '#92400e' : '#1e40af'};">${esc(l.status)}</span>
+                                  <span class="pms-badge" style="background:#dcfce7; color:#166534;">+${Number(l.time_spent_minutes || 0)} mins</span>
+                                </div>
+                                <span style="font-size:0.74rem; color:#64748b; font-family:monospace;">${esc(dateStr)} • ${esc(timeStr)}</span>
+                              </div>
+                              <div style="margin-top:6px; font-size:0.8rem; color:#334155; line-height:1.45;">${esc(l.remark)}</div>
+                            </div>
+                          `;
+                          })
+                          .join('')
+                  }
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
     },
 
     openSplitTaskModal(taskId) {
@@ -2570,13 +2658,28 @@
 
     setTimeout(async () => {
       const token = await FinSyncPMS.getToken().catch(() => null);
-      if (token) FinSyncPMS.ensureLoaded();
+      if (token) {
+        await FinSyncPMS.ensureLoaded();
+        try {
+          const sb = await window.createSupabaseClient?.();
+          if (sb && typeof sb.channel === 'function') {
+            sb.channel('finsync-realtime')
+              .on('postgres_changes', { event: '*', schema: 'public', table: 'client_tasks' }, () => FinSyncPMS.ensureLoaded(true))
+              .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'task_logs' }, () => FinSyncPMS.ensureLoaded(true))
+              .on('postgres_changes', { event: '*', schema: 'public', table: 'task_subassignments' }, () => FinSyncPMS.ensureLoaded(true))
+              .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'admin_notifications' }, () => FinSyncPMS.ensureLoaded(true))
+              .subscribe();
+          }
+        } catch {
+          // Polling fallback remains active
+        }
+      }
     }, 800);
 
     setInterval(async () => {
       if (document.hidden || FinSyncPMS.loading) return;
       const token = await FinSyncPMS.getToken().catch(() => null);
       if (token) FinSyncPMS.ensureLoaded(true);
-    }, 30000);
+    }, 15000);
   });
 })();

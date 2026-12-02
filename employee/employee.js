@@ -9,6 +9,7 @@
     'Pending from Client',
     'Pending from Department',
     'Pending for Approval',
+    'Pending by CA Kiran Shinde Sir',
     'Completed',
   ];
 

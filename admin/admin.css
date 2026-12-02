@@ -54,7 +54,8 @@ body {
   transition: all 0.25s ease;
 }
 
-.admin-sidebar.desktop-collapsed {
+.sidebar.desktop-collapsed,
+#adminSidebar.desktop-collapsed {
   width: 0 !important;
   min-width: 0 !important;
   padding: 0 !important;

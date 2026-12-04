@@ -766,6 +766,8 @@ window.editSyncedRow = async function(invoiceId, clientName, amount, voucherNo, 
           .join('');
         if (scannedInstances.some((i) => i.url === curVal)) portSelect.value = curVal;
         populateCompaniesForUrl(portSelect.value, companySelect?.value || '');
+        const summary = scannedInstances.map((i) => `:${i.port} (${i.companies?.length || 0} co.)`).join(', ');
+        appendLog({ level: 'success', text: `🔍 Scan complete: Found ${scannedInstances.length} Tally instance(s) — ${summary}`, time: new Date().toLocaleTimeString('en-IN') });
       } else {
         appendLog({ level: 'warn', text: 'No open TallyPrime instances found on ports 9000–9020. Ensure Tally XML Server is ON.', time: new Date().toLocaleTimeString('en-IN') });
       }

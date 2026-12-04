@@ -89,7 +89,8 @@ class TallySyncEngine extends EventEmitter {
 
       req.on('error', reject);
       const isLocalTally = url.hostname === '127.0.0.1' || url.hostname === 'localhost';
-      req.setTimeout(isLocalTally ? 30000 : 15000, () => {
+      const timeoutMs = Number(options.timeoutMs || (isLocalTally ? 30000 : 15000));
+      req.setTimeout(timeoutMs, () => {
         req.destroy();
         reject(new Error('Request timeout'));
       });
@@ -106,7 +107,7 @@ class TallySyncEngine extends EventEmitter {
   }
 
   // 1. Check Tally status & get open companies
-  async getTallyActiveCompany(overrideUrl = '') {
+  async getTallyActiveCompany(overrideUrl = '', timeoutMs = 4000) {
     const targetUrl = overrideUrl || this.config.tallyUrl;
     const testXml = `<ENVELOPE>
       <HEADER><TALLYREQUEST>Export Data</TALLYREQUEST></HEADER>
@@ -123,6 +124,7 @@ class TallySyncEngine extends EventEmitter {
     try {
       const res = await this.request(targetUrl, {
         method: 'POST',
+        timeoutMs,
         headers: {
           'Content-Type': 'text/xml; charset=utf-8',
           'Content-Length': Buffer.byteLength(testXml)
@@ -131,12 +133,16 @@ class TallySyncEngine extends EventEmitter {
 
       if (res.statusCode === 200 && res.body) {
         const companies = [];
-        const nameRegex = /<(?:COMPANYNAME|NAME)>(.*?)<\/(?:COMPANYNAME|NAME)>/gi;
+        const addCompany = (raw) => {
+          const c = String(raw || '').replace(/&amp;/g, '&').replace(/&apos;/g, "'").replace(/&quot;/g, '"').trim();
+          if (c && !/^list of companies$/i.test(c) && !companies.includes(c)) companies.push(c);
+        };
+        const tagRegex = /<(?:COMPANYNAME|NAME|SVCURRENTCOMPANY)(?:\s[^>]*)?>([^<]+)<\/(?:COMPANYNAME|NAME|SVCURRENTCOMPANY)>/gi;
         let m;
-        while ((m = nameRegex.exec(res.body)) !== null) {
-          const c = m[1].trim();
-          if (c && !companies.includes(c)) companies.push(c);
-        }
+        while ((m = tagRegex.exec(res.body)) !== null) addCompany(m[1]);
+        const attrRegex = /<COMPANY\b[^>]*\bNAME="([^"]+)"/gi;
+        while ((m = attrRegex.exec(res.body)) !== null) addCompany(m[1]);
+
         const company = (this.config.lockedCompany && companies.includes(this.config.lockedCompany))
           ? this.config.lockedCompany
           : (companies[0] || 'Company Active');
@@ -187,7 +193,7 @@ class TallySyncEngine extends EventEmitter {
     for (let port = startPort; port <= endPort; port++) {
       const url = `http://127.0.0.1:${port}`;
       checks.push(
-        this.getTallyActiveCompany(url)
+        this.getTallyActiveCompany(url, 1200)
           .then((info) => (info.online ? { port, url, company: info.company, companies: info.companies || [] } : null))
           .catch(() => null)
       );

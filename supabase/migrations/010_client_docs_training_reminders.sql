@@ -21,6 +21,20 @@ create table if not exists public.client_documents (
   created_at timestamptz not null default now()
 );
 
+-- Ensure columns exist if client_documents was created in an earlier schema
+alter table public.client_documents add column if not exists client_name text;
+alter table public.client_documents add column if not exists client_phone text;
+alter table public.client_documents add column if not exists fy_code text not null default '2025-26';
+alter table public.client_documents add column if not exists category text not null default 'General';
+alter table public.client_documents add column if not exists title text;
+alter table public.client_documents add column if not exists file_name text;
+alter table public.client_documents add column if not exists folder_type text not null default 'Final_Shareable';
+alter table public.client_documents add column if not exists storage_provider text not null default 'onedrive';
+alter table public.client_documents add column if not exists drive_path text;
+alter table public.client_documents add column if not exists onedrive_item_id text;
+alter table public.client_documents add column if not exists external_url text;
+alter table public.client_documents add column if not exists uploaded_by uuid references public.employees(id) on delete set null;
+
 create index if not exists client_documents_lookup_idx
   on public.client_documents (client_id, folder_type, fy_code, created_at desc);
 

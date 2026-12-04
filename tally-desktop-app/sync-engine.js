@@ -110,14 +110,24 @@ class TallySyncEngine extends EventEmitter {
   async getTallyActiveCompany(overrideUrl = '', timeoutMs = 4000) {
     const targetUrl = overrideUrl || this.config.tallyUrl;
     const testXml = `<ENVELOPE>
-      <HEADER><TALLYREQUEST>Export Data</TALLYREQUEST></HEADER>
+      <HEADER>
+        <VERSION>1</VERSION>
+        <TALLYREQUEST>Export</TALLYREQUEST>
+        <TYPE>Collection</TYPE>
+        <ID>KKSCompanyList</ID>
+      </HEADER>
       <BODY>
-        <EXPORTDATA>
-          <REQUESTDESC>
-            <STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES>
-            <REPORTNAME>List of Companies</REPORTNAME>
-          </REQUESTDESC>
-        </EXPORTDATA>
+        <DESC>
+          <STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES>
+          <TDL>
+            <TDLMESSAGE>
+              <COLLECTION NAME="KKSCompanyList">
+                <TYPE>Company</TYPE>
+                <FETCH>NAME,STARTINGFROM,ENDINGAT</FETCH>
+              </COLLECTION>
+            </TDLMESSAGE>
+          </TDL>
+        </DESC>
       </BODY>
     </ENVELOPE>`;
 

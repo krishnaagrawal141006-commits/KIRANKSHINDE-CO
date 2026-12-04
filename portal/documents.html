@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Client Final Documents Vault | Kiran K. Shinde &amp; Co.</title>
+  <link rel="icon" type="image/png" href="../assets/ca-india-logo.png">
+  <link rel="shortcut icon" href="../favicon.ico">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link rel="stylesheet" href="upload.css">
+  <style>
+    .vault-card { background:#fff; border:1px solid #e2e8f0; border-radius:16px; padding:24px; box-shadow:0 8px 24px rgba(15,23,42,0.05); margin-bottom:20px; }
+    .otp-grid { display:grid; grid-template-columns:1fr auto; gap:12px; align-items:end; max-width:520px; }
+    .vault-input { width:100%; padding:11px 14px; border:1px solid #cbd5e1; border-radius:10px; font-family:inherit; font-size:0.95rem; }
+    .vault-btn { background:#0f172a; color:#fff; border:none; border-radius:10px; padding:11px 18px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:8px; }
+    .vault-btn:hover { background:#1e293b; }
+    .vault-btn.secondary { background:#f1f5f9; color:#0f172a; border:1px solid #cbd5e1; }
+    .vault-btn:disabled { opacity:0.6; cursor:not-allowed; }
+    .doc-filter-bar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; margin-bottom:16px; }
+    .doc-row { display:flex; align-items:center; justify-content:space-between; gap:14px; padding:14px 16px; border:1px solid #e2e8f0; border-radius:12px; background:#f8fafc; margin-bottom:10px; }
+    .doc-row h4 { margin:0 0 4px; color:#0f172a; font-size:0.98rem; }
+    .doc-meta { font-size:0.82rem; color:#64748b; display:flex; flex-wrap:wrap; gap:10px; }
+    .doc-pill { display:inline-block; padding:2px 8px; border-radius:999px; background:#e0e7ff; color:#1e40af; font-weight:700; font-size:0.75rem; }
+    .vault-alert { padding:10px 14px; border-radius:10px; font-size:0.88rem; margin-top:12px; display:none; }
+    .vault-alert.err { display:block; background:#fef2f2; color:#b91c1c; border:1px solid #fecaca; }
+    .vault-alert.ok { display:block; background:#ecfdf5; color:#047857; border:1px solid #a7f3d0; }
+    @media (max-width:640px) { .otp-grid { grid-template-columns:1fr; } .doc-row { flex-direction:column; align-items:flex-start; } }
+  </style>
+</head>
+<body>
+  <header class="client-header">
+    <div class="header-container">
+      <div class="brand-box">
+        <div class="brand-seal">KS</div>
+        <div class="brand-info">
+          <h2>Kiran K. Shinde &amp; Co.</h2>
+          <span>Chartered Accountants • Client Final Documents Vault</span>
+        </div>
+      </div>
+      <div class="header-right" style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+        <a href="upload.html" class="help-btn" style="background:#f8fafc; color:#0f172a; border:1px solid #cbd5e1;">
+          <i class="fa-solid fa-cloud-arrow-up"></i> Upload Documents
+        </a>
+        <a href="https://wa.me/917506647791" target="_blank" class="help-btn">
+          <i class="fa-brands fa-whatsapp"></i> CA Office Helpdesk
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="portal-main">
+    <div class="portal-container">
+      <section class="client-auth-card">
+        <div class="auth-icon-badge">
+          <i class="fa-solid fa-file-shield"></i>
+        </div>
+        <div class="auth-text">
+          <h1>Download Final Shareable Documents</h1>
+          <p>Access your filed <strong>ITR-V, Balance Sheet, Audit Reports &amp; GST Acknowledgements</strong> anytime via OTP verification.</p>
+        </div>
+      </section>
+
+      <!-- Step 1 & 2: Phone & OTP Verification -->
+      <section class="vault-card" id="otpAuthSection">
+        <h3 style="margin-top:0; color:#0f172a;"><i class="fa-solid fa-lock"></i> Verify Registered Mobile Number</h3>
+        <div class="otp-grid">
+          <div>
+            <label style="display:block; font-size:0.82rem; font-weight:700; color:#475569; margin-bottom:6px;">Registered 10-Digit Mobile Number *</label>
+            <input type="tel" id="clientPhoneInput" class="vault-input" placeholder="e.g. 9820012345" maxlength="15">
+          </div>
+          <button type="button" id="sendOtpBtn" class="vault-btn"><i class="fa-solid fa-paper-plane"></i> Send 6-Digit OTP</button>
+        </div>
+
+        <div id="otpVerifyBox" style="display:none; margin-top:18px; padding-top:16px; border-top:1px dashed #cbd5e1;">
+          <p id="otpTargetLabel" style="margin:0 0 10px; font-size:0.9rem; color:#334155;"></p>
+          <div class="otp-grid">
+            <div>
+              <label style="display:block; font-size:0.82rem; font-weight:700; color:#475569; margin-bottom:6px;">Enter 6-Digit OTP *</label>
+              <input type="text" id="clientOtpInput" class="vault-input" placeholder="6-digit code" maxlength="6" style="letter-spacing:4px; font-weight:700;">
+            </div>
+            <button type="button" id="verifyOtpBtn" class="vault-btn" style="background:#059669;"><i class="fa-solid fa-shield-check"></i> Unlock My Vault</button>
+          </div>
+        </div>
+
+        <div id="vaultAlert" class="vault-alert"></div>
+      </section>
+
+      <!-- Step 3: Client Final_Shareable Documents List -->
+      <section class="vault-card" id="vaultDocsSection" style="display:none;">
+        <div class="doc-filter-bar">
+          <div>
+            <h3 id="vaultClientHeading" style="margin:0; color:#0f172a;">Your Final Shareable Documents</h3>
+            <small id="vaultClientSub" style="color:#64748b;"></small>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <select id="vaultFyFilter" class="vault-input" style="width:auto; padding:8px 12px;">
+              <option value="">All FY</option>
+            </select>
+            <select id="vaultCatFilter" class="vault-input" style="width:auto; padding:8px 12px;">
+              <option value="">All Categories</option>
+            </select>
+            <button type="button" id="vaultLogoutBtn" class="vault-btn secondary"><i class="fa-solid fa-right-from-bracket"></i> Switch Client</button>
+          </div>
+        </div>
+
+        <div id="vaultDocsList"></div>
+      </section>
+    </div>
+  </main>
+
+  <script src="documents.js"></script>
+</body>
+</html>
+

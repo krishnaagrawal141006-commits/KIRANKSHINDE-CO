@@ -41,6 +41,7 @@
         <button class="nav" data-view="playbooks"><i class="fa-solid fa-book-open"></i> <span>13 ODS Playbooks</span></button>
         <button class="nav" data-view="alerts"><i class="fa-solid fa-bell"></i> <span>Client Docs &amp; Alerts</span> <em class="nav-pill alert" id="navAlertPill" style="display:none;">0</em></button>
         <button class="nav" data-view="clients"><i class="fa-solid fa-address-book"></i> <span>My Clients</span></button>
+        <button class="nav" data-view="training"><i class="fa-brands fa-youtube"></i> <span>Training Videos</span></button>
         <button class="nav" data-view="rules"><i class="fa-solid fa-shield-halved"></i> <span>Rules &amp; Tools</span></button>
         <a class="nav" href="calculators.html" target="_blank" style="text-decoration:none;"><i class="fa-solid fa-calculator"></i> <span>Calculator Hub</span></a>
       </nav>
@@ -171,6 +172,21 @@
         <section class="panel">
           <div class="panel-head"><div><p class="eyebrow">CLIENT DIRECTORY</p><h2>Clients Assigned to Me</h2></div></div>
           <div id="clientList" class="client-grid"><p class="empty">No clients assigned yet.</p></div>
+        </section>
+      </div>
+
+      <!-- TRAINING VIDEOS -->
+      <div id="view-training" class="view hidden">
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <p class="eyebrow">INTERNAL CA TRAINING LIBRARY</p>
+              <h2>Private / Unlisted YouTube Training Videos</h2>
+            </div>
+          </div>
+          <div id="empTrainingGrid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:16px; margin-top:14px;">
+            <p class="empty">Loading training videos...</p>
+          </div>
         </section>
       </div>
 

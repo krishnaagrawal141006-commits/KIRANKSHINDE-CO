@@ -278,8 +278,75 @@ async function sendOtpEmail(cfg, toEmail, otp, invoiceId, action) {
   return { sent: true, deliveryMode: 'smtp' };
 }
 
+async function getOneDriveToken() {
+  const clientIdOd = process.env.ONEDRIVE_CLIENT_ID || '';
+  const clientSecretOd = process.env.ONEDRIVE_CLIENT_SECRET || '';
+  const refreshTokenOd = process.env.ONEDRIVE_REFRESH_TOKEN || '';
+  const rootFolder = (process.env.ONEDRIVE_ROOT_FOLDER || 'CA_Client_Vault').replace(/^\/+|\/+$/g, '');
+  if (!clientIdOd || !clientSecretOd || !refreshTokenOd) {
+    return { configured: false, accessToken: '', rootFolder };
+  }
+  const tokenRes = await fetch('https://login.microsoftonline.com/common/oauth2/v2.0/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: clientIdOd,
+      client_secret: clientSecretOd,
+      refresh_token: refreshTokenOd,
+      grant_type: 'refresh_token',
+      scope: 'Files.ReadWrite offline_access',
+    }),
+  });
+  const tokenData = await tokenRes.json().catch(() => ({}));
+  if (!tokenRes.ok || !tokenData.access_token) {
+    throw new Error(tokenData.error_description || 'OneDrive token refresh failed');
+  }
+  return { configured: true, accessToken: tokenData.access_token, rootFolder };
+}
+
+function signClientPortalToken(cfg, clientId, phone) {
+  const exp = Date.now() + 2 * 60 * 60 * 1000;
+  const payload = `${clientId}|${phone}|${exp}`;
+  const sig = crypto.createHmac('sha256', cfg.serviceKey).update(payload).digest('hex');
+  return Buffer.from(`${payload}|${sig}`).toString('base64url');
+}
+
+function verifyClientPortalToken(cfg, token) {
+  try {
+    const raw = Buffer.from(String(token || ''), 'base64url').toString('utf8');
+    const parts = raw.split('|');
+    if (parts.length !== 4) return null;
+    const [clientId, phone, expStr, sig] = parts;
+    if (!clientId || Date.now() > Number(expStr)) return null;
+    const expected = crypto.createHmac('sha256', cfg.serviceKey).update(`${clientId}|${phone}|${expStr}`).digest('hex');
+    if (!crypto.timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(sig, 'hex'))) return null;
+    return { clientId, phone };
+  } catch {
+    return null;
+  }
+}
+
+function extractYoutubeId(url) {
+  const raw = String(url || '').trim();
+  if (!raw) return '';
+  const m = raw.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{6,20})/);
+  if (m) return m[1];
+  if (/^[A-Za-z0-9_-]{11}$/.test(raw)) return raw;
+  return '';
+}
+
+function advanceReminderDate(dateStr, frequency) {
+  const d = new Date(`${String(dateStr || new Date().toISOString().slice(0, 10))}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return new Date().toISOString().slice(0, 10);
+  if (frequency === 'Monthly') d.setUTCMonth(d.getUTCMonth() + 1);
+  else if (frequency === 'Quarterly') d.setUTCMonth(d.getUTCMonth() + 3);
+  else if (frequency === 'Half-Yearly') d.setUTCMonth(d.getUTCMonth() + 6);
+  else if (frequency === 'Yearly') d.setUTCFullYear(d.getUTCFullYear() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
 async function handleBootstrap(cfg, actor) {
-  const [tasksMaster, odsWorkflows, billingEntities, employees, clients, clientTasksRaw, recurrenceRaw, taskLogsRaw, invoicesRaw, subassignmentsRaw, notificationsRaw] =
+  const [tasksMaster, odsWorkflows, billingEntities, employees, clients, clientTasksRaw, recurrenceRaw, taskLogsRaw, invoicesRaw, subassignmentsRaw, notificationsRaw, clientDocsRaw, trainingVideosRaw, officeRemindersRaw] =
     await Promise.all([
       sbRest(cfg, 'tasks_master?select=*&order=id.asc'),
       sbRest(cfg, 'ods_workflow_templates?select=*&order=sheet_index.asc').catch(() => []),
@@ -292,13 +359,22 @@ async function handleBootstrap(cfg, actor) {
       sbRest(cfg, 'invoices?select=*&order=created_at.desc'),
       sbRest(cfg, 'task_subassignments?select=*&order=created_at.asc').catch(() => []),
       sbRest(cfg, 'admin_notifications?select=*&order=event_date.asc,created_at.desc').catch(() => []),
+      sbRest(cfg, 'client_documents?select=*&order=created_at.desc').catch(() => []),
+      sbRest(cfg, 'training_videos?select=*&order=sort_order.asc,created_at.desc').catch(() => []),
+      sbRest(cfg, 'office_reminders?select=*&order=next_due_date.asc').catch(() => []),
     ]);
 
   const taskMap = new Map((tasksMaster || []).map((t) => [t.id, t]));
-  const normalizedEmployees = (employees || []).map((e) => ({
-    ...e,
-    is_active: e.is_active ?? e.status !== 'Exited',
-  }));
+  const normalizedEmployees = (employees || []).map((e) => {
+    const base = {
+      ...e,
+      is_active: e.is_active ?? e.status !== 'Exited',
+    };
+    if (!actor.isAdmin) {
+      delete base.managed_password;
+    }
+    return base;
+  });
   const empMap = new Map(normalizedEmployees.map((e) => [e.id, e]));
   const clientMap = new Map((clients || []).map((c) => [c.id, c]));
   const beMap = new Map((billingEntities || []).map((b) => [b.id, b]));
@@ -433,6 +509,9 @@ async function handleBootstrap(cfg, actor) {
     notifications: notificationsRaw || [],
     pendingTimeOtps,
     invoices,
+    clientDocuments: clientDocsRaw || [],
+    trainingVideos: trainingVideosRaw || [],
+    officeReminders: officeRemindersRaw || [],
   };
 }
 
@@ -447,29 +526,12 @@ module.exports = async function handler(req, res) {
   const action = String(req.query.action || body.action || 'bootstrap').trim();
 
   if (action === 'onedrive-upload-session' && req.method === 'POST') {
-    const clientIdOd = process.env.ONEDRIVE_CLIENT_ID || '';
-    const clientSecretOd = process.env.ONEDRIVE_CLIENT_SECRET || '';
-    const refreshTokenOd = process.env.ONEDRIVE_REFRESH_TOKEN || '';
-    const rootFolder = (process.env.ONEDRIVE_ROOT_FOLDER || 'CA_Client_Vault').replace(/^\/+|\/+$/g, '');
-    if (!clientIdOd || !clientSecretOd || !refreshTokenOd) {
-      return res.status(200).json({ configured: false });
-    }
     try {
-      const tokenRes = await fetch('https://login.microsoftonline.com/common/oauth2/v2.0/token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-          client_id: clientIdOd,
-          client_secret: clientSecretOd,
-          refresh_token: refreshTokenOd,
-          grant_type: 'refresh_token',
-          scope: 'Files.ReadWrite offline_access',
-        }),
-      });
-      const tokenData = await tokenRes.json().catch(() => ({}));
-      if (!tokenRes.ok || !tokenData.access_token) {
-        return res.status(500).json({ error: tokenData.error_description || 'OneDrive token refresh failed' });
+      const od = await getOneDriveToken();
+      if (!od.configured) {
+        return res.status(200).json({ configured: false });
       }
+      const rootFolder = od.rootFolder;
 
       const safeSeg = (v, fallback) =>
         String(v || fallback)
@@ -492,7 +554,7 @@ module.exports = async function handler(req, res) {
         {
           method: 'POST',
           headers: {
-            Authorization: `Bearer ${tokenData.access_token}`,
+            Authorization: `Bearer ${od.accessToken}`,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
@@ -580,6 +642,158 @@ module.exports = async function handler(req, res) {
       });
 
       return res.status(200).json({ ok: true, clientId, isNewClient, receiptId });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  }
+
+  if (action === 'client-doc-request-otp' && req.method === 'POST') {
+    try {
+      const digits10 = String(body.phone || '').replace(/\D/g, '').slice(-10);
+      if (digits10.length !== 10) {
+        return res.status(400).json({ error: 'Please enter a valid 10-digit registered mobile number' });
+      }
+      const clients = await sbRest(cfg, 'clients?select=id,name,phone,email,is_active&is_active=eq.true');
+      const client = (clients || []).find((c) => String(c.phone || '').replace(/\D/g, '').slice(-10) === digits10);
+      if (!client) {
+        return res.status(404).json({ error: 'No active client found for this mobile number. Contact office.' });
+      }
+      const otp = String(crypto.randomInt(100000, 999999));
+      const otpHash = hashOtp(otp);
+      const expiresAtIso = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+      const targetEmail = client.email || cfg.mailbox;
+      const inserted = await sbRest(cfg, 'otp_verifications', {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: {
+          purpose: 'client_doc_access',
+          target_id: String(client.id),
+          target_email: targetEmail,
+          otp_hash: otpHash,
+          expires_at: expiresAtIso,
+        },
+      });
+      const ch = Array.isArray(inserted) ? inserted[0] : inserted;
+      let deliveryMode = 'admin_desk';
+      if (client.email) {
+        const mailRes = await sendOtpEmail(cfg, client.email, otp, client.name, 'Client Document Vault Access').catch(() => ({ sent: false, deliveryMode: 'smtp_unconfigured' }));
+        if (mailRes.sent) deliveryMode = 'email';
+      }
+      await sbRest(cfg, 'admin_notifications', {
+        method: 'POST',
+        prefer: 'return=minimal',
+        body: {
+          kind: 'system',
+          title: `Client Portal OTP: ${client.name}`,
+          message: `OTP ${otp} requested for Final_Shareable download (${digits10})`,
+          client_id: client.id,
+          client_name: client.name,
+          event_date: new Date().toISOString().slice(0, 10),
+          priority: 2,
+          is_read: false,
+          metadata: { purpose: 'client_doc_access', otp, phone: digits10 },
+        },
+      }).catch(() => null);
+
+      const maskedEmail = client.email ? client.email.replace(/(.{2}).+(@.+)/, '$1***$2') : null;
+      return res.status(200).json({
+        ok: true,
+        challengeId: ch.id,
+        clientName: client.name,
+        maskedPhone: `******${digits10.slice(-4)}`,
+        maskedEmail,
+        deliveryMode,
+      });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  }
+
+  if (action === 'client-doc-verify-otp' && req.method === 'POST') {
+    try {
+      const { challengeId, otpCode } = body;
+      if (!challengeId || !otpCode) {
+        return res.status(400).json({ error: 'challengeId and 6-digit OTP required' });
+      }
+      const rows = await sbRest(cfg, `otp_verifications?select=*&id=eq.${encodeURIComponent(challengeId)}&limit=1`);
+      const ch = rows?.[0];
+      if (!ch || ch.purpose !== 'client_doc_access') {
+        return res.status(400).json({ error: 'Invalid OTP challenge' });
+      }
+      if (ch.consumed_at || new Date(ch.expires_at).getTime() < Date.now()) {
+        return res.status(400).json({ error: 'OTP expired or already used' });
+      }
+      if (!verifyOtp(String(otpCode).trim(), ch.otp_hash)) {
+        return res.status(400).json({ error: 'Incorrect 6-digit OTP' });
+      }
+      await sbRest(cfg, `otp_verifications?id=eq.${encodeURIComponent(ch.id)}`, {
+        method: 'PATCH',
+        body: { consumed_at: new Date().toISOString() },
+      });
+      const clients = await sbRest(cfg, `clients?select=id,name,phone,email&id=eq.${encodeURIComponent(ch.target_id)}&limit=1`);
+      const client = clients?.[0];
+      if (!client) return res.status(404).json({ error: 'Client not found' });
+      const docs = await sbRest(
+        cfg,
+        `client_documents?select=id,fy_code,category,title,file_name,storage_provider,created_at&client_id=eq.${encodeURIComponent(client.id)}&folder_type=eq.Final_Shareable&order=created_at.desc`
+      ).catch(() => []);
+      const token = signClientPortalToken(cfg, client.id, client.phone || '');
+      return res.status(200).json({ ok: true, token, client, documents: docs || [] });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  }
+
+  if (action === 'client-doc-list' && (req.method === 'GET' || req.method === 'POST')) {
+    try {
+      const token = req.query.token || body.token || '';
+      const claims = verifyClientPortalToken(cfg, token);
+      if (!claims) return res.status(401).json({ error: 'Session expired. Verify OTP again.' });
+      const docs = await sbRest(
+        cfg,
+        `client_documents?select=id,fy_code,category,title,file_name,storage_provider,created_at&client_id=eq.${encodeURIComponent(claims.clientId)}&folder_type=eq.Final_Shareable&order=created_at.desc`
+      ).catch(() => []);
+      return res.status(200).json({ ok: true, documents: docs || [] });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  }
+
+  if (action === 'client-doc-download' && req.method === 'POST') {
+    try {
+      const claims = verifyClientPortalToken(cfg, body.token || '');
+      if (!claims) return res.status(401).json({ error: 'Session expired. Verify OTP again.' });
+      const docId = String(body.documentId || '').trim();
+      if (!docId) return res.status(400).json({ error: 'documentId required' });
+      const rows = await sbRest(
+        cfg,
+        `client_documents?select=*&id=eq.${encodeURIComponent(docId)}&client_id=eq.${encodeURIComponent(claims.clientId)}&folder_type=eq.Final_Shareable&limit=1`
+      );
+      const doc = rows?.[0];
+      if (!doc) return res.status(404).json({ error: 'Shareable document not found' });
+
+      if (doc.external_url) {
+        return res.status(200).json({ ok: true, downloadUrl: doc.external_url, fileName: doc.file_name });
+      }
+      if (doc.drive_path || doc.onedrive_item_id) {
+        const od = await getOneDriveToken();
+        if (!od.configured) {
+          return res.status(503).json({ error: 'OneDrive vault credentials not configured on server yet.' });
+        }
+        const graphUrl = doc.onedrive_item_id
+          ? `https://graph.microsoft.com/v1.0/me/drive/items/${encodeURIComponent(doc.onedrive_item_id)}`
+          : `https://graph.microsoft.com/v1.0/me/drive/root:/${String(doc.drive_path).split('/').map(encodeURIComponent).join('/')}`;
+        const itemRes = await fetch(graphUrl, {
+          headers: { Authorization: `Bearer ${od.accessToken}` },
+        });
+        const itemData = await itemRes.json().catch(() => ({}));
+        const dlUrl = itemData['@microsoft.graph.downloadUrl'];
+        if (!itemRes.ok || !dlUrl) {
+          return res.status(502).json({ error: itemData.error?.message || 'Unable to generate OneDrive download link' });
+        }
+        return res.status(200).json({ ok: true, downloadUrl: dlUrl, fileName: doc.file_name });
+      }
+      return res.status(404).json({ error: 'No download URL or OneDrive path linked to this document' });
     } catch (err) {
       return res.status(500).json({ error: err.message });
     }
@@ -962,6 +1176,8 @@ module.exports = async function handler(req, res) {
           account_number: String(body.account_number || '').trim(),
           ifsc: String(body.ifsc || '').trim().toUpperCase(),
           branch: String(body.branch || '').trim(),
+          bank_email: String(body.bank_email || '').trim(),
+          statement_email: String(body.statement_email || '').trim(),
         },
         updated_at: new Date().toISOString(),
       };
@@ -971,6 +1187,166 @@ module.exports = async function handler(req, res) {
         body: patch,
       });
       return res.status(200).json({ entity: Array.isArray(updated) ? updated[0] : updated });
+    }
+
+    if (action === 'client-doc-save' && req.method === 'POST') {
+      const clientId = String(body.clientId || '').trim();
+      const title = String(body.title || '').trim();
+      const fileName = String(body.fileName || '').trim();
+      if (!clientId || !title || !fileName) {
+        return res.status(400).json({ error: 'clientId, title, and fileName required' });
+      }
+      const clients = await sbRest(cfg, `clients?select=id,name,phone&id=eq.${encodeURIComponent(clientId)}&limit=1`);
+      const client = clients?.[0];
+      if (!client) return res.status(404).json({ error: 'Client not found' });
+      const inserted = await sbRest(cfg, 'client_documents', {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: {
+          client_id: client.id,
+          client_name: client.name,
+          client_phone: client.phone || null,
+          fy_code: String(body.fyCode || getIndianFyCode()).trim(),
+          category: String(body.category || 'General').trim(),
+          title,
+          file_name: fileName,
+          folder_type: ['Final_Shareable', 'Raw_Client_Docs', 'Working_Files'].includes(body.folderType)
+            ? body.folderType
+            : 'Final_Shareable',
+          storage_provider: ['onedrive', 'supabase', 'external'].includes(body.storageProvider)
+            ? body.storageProvider
+            : (body.externalUrl ? 'external' : 'onedrive'),
+          drive_path: body.drivePath ? String(body.drivePath).trim() : null,
+          external_url: body.externalUrl ? String(body.externalUrl).trim() : null,
+          uploaded_by: actor.employeeId || null,
+        },
+      });
+      return res.status(201).json({ document: Array.isArray(inserted) ? inserted[0] : inserted });
+    }
+
+    if (action === 'client-doc-delete' && req.method === 'POST') {
+      if (!actor.isAdmin) return res.status(403).json({ error: 'Only Admin can delete vault documents' });
+      const id = String(body.id || '').trim();
+      if (!id) return res.status(400).json({ error: 'Document id required' });
+      await sbRest(cfg, `client_documents?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
+      return res.status(200).json({ ok: true });
+    }
+
+    if (action === 'save-staff-password' && req.method === 'POST') {
+      if (!actor.isAdmin) return res.status(403).json({ error: 'Only Admin can manage staff passwords' });
+      const employeeId = String(body.employeeId || '').trim();
+      const newPassword = String(body.password || '').trim();
+      if (!employeeId || newPassword.length < 6) {
+        return res.status(400).json({ error: 'employeeId and password (min 6 chars) required' });
+      }
+      const rows = await sbRest(cfg, `employees?select=id,auth_user_id,work_email&id=eq.${encodeURIComponent(employeeId)}&limit=1`);
+      const emp = rows?.[0];
+      if (!emp) return res.status(404).json({ error: 'Employee not found' });
+
+      let authUpdated = false;
+      if (emp.auth_user_id) {
+        const authRes = await fetch(`${cfg.url}/auth/v1/admin/users/${encodeURIComponent(emp.auth_user_id)}`, {
+          method: 'PUT',
+          headers: {
+            apikey: cfg.serviceKey,
+            Authorization: `Bearer ${cfg.serviceKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ password: newPassword }),
+        });
+        authUpdated = authRes.ok;
+      }
+
+      const updated = await sbRest(cfg, `employees?id=eq.${encodeURIComponent(employeeId)}`, {
+        method: 'PATCH',
+        prefer: 'return=representation',
+        body: { managed_password: newPassword },
+      });
+      return res.status(200).json({ employee: Array.isArray(updated) ? updated[0] : updated, authUpdated });
+    }
+
+    if (action === 'training-video-save' && req.method === 'POST') {
+      if (!actor.isAdmin) return res.status(403).json({ error: 'Only Admin can manage training videos' });
+      const title = String(body.title || '').trim();
+      const youtubeUrl = String(body.youtubeUrl || '').trim();
+      const youtubeId = extractYoutubeId(youtubeUrl);
+      if (!title || !youtubeId) {
+        return res.status(400).json({ error: 'Valid title and YouTube URL/ID required' });
+      }
+      const inserted = await sbRest(cfg, 'training_videos', {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: {
+          title,
+          category: String(body.category || 'General').trim(),
+          youtube_url: youtubeUrl,
+          youtube_id: youtubeId,
+          description: String(body.description || '').trim() || null,
+          sort_order: Number(body.sortOrder || 1),
+          is_active: true,
+        },
+      });
+      return res.status(201).json({ video: Array.isArray(inserted) ? inserted[0] : inserted });
+    }
+
+    if (action === 'training-video-delete' && req.method === 'POST') {
+      if (!actor.isAdmin) return res.status(403).json({ error: 'Only Admin can delete training videos' });
+      const id = String(body.id || '').trim();
+      if (!id) return res.status(400).json({ error: 'Video id required' });
+      await sbRest(cfg, `training_videos?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
+      return res.status(200).json({ ok: true });
+    }
+
+    if (action === 'office-reminder-save' && req.method === 'POST') {
+      if (!actor.isAdmin) return res.status(403).json({ error: 'Only Admin can manage office reminders' });
+      const title = String(body.title || '').trim();
+      const nextDueDate = String(body.nextDueDate || '').trim();
+      if (!title || !nextDueDate) {
+        return res.status(400).json({ error: 'title and nextDueDate required' });
+      }
+      const inserted = await sbRest(cfg, 'office_reminders', {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: {
+          title,
+          category: String(body.category || 'Office Maintenance').trim(),
+          frequency: ['Monthly', 'Quarterly', 'Half-Yearly', 'Yearly', 'One-Time'].includes(body.frequency)
+            ? body.frequency
+            : 'Monthly',
+          next_due_date: nextDueDate,
+          remind_days_before: Math.max(0, Number(body.remindDaysBefore ?? 3)),
+          notes: String(body.notes || '').trim() || null,
+          is_active: true,
+        },
+      });
+      return res.status(201).json({ reminder: Array.isArray(inserted) ? inserted[0] : inserted });
+    }
+
+    if (action === 'office-reminder-complete' && req.method === 'POST') {
+      if (!actor.isAdmin) return res.status(403).json({ error: 'Only Admin can update office reminders' });
+      const id = String(body.id || '').trim();
+      if (!id) return res.status(400).json({ error: 'Reminder id required' });
+      const rows = await sbRest(cfg, `office_reminders?select=*&id=eq.${encodeURIComponent(id)}&limit=1`);
+      const rem = rows?.[0];
+      if (!rem) return res.status(404).json({ error: 'Reminder not found' });
+      const patch =
+        rem.frequency === 'One-Time'
+          ? { is_active: false, last_completed_at: new Date().toISOString() }
+          : { next_due_date: advanceReminderDate(rem.next_due_date, rem.frequency), last_completed_at: new Date().toISOString() };
+      const updated = await sbRest(cfg, `office_reminders?id=eq.${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        prefer: 'return=representation',
+        body: patch,
+      });
+      return res.status(200).json({ reminder: Array.isArray(updated) ? updated[0] : updated });
+    }
+
+    if (action === 'office-reminder-delete' && req.method === 'POST') {
+      if (!actor.isAdmin) return res.status(403).json({ error: 'Only Admin can delete office reminders' });
+      const id = String(body.id || '').trim();
+      if (!id) return res.status(400).json({ error: 'Reminder id required' });
+      await sbRest(cfg, `office_reminders?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
+      return res.status(200).json({ ok: true });
     }
 
     if (action === 'sop' && req.method === 'PATCH') {

@@ -169,6 +169,7 @@
       this.renderPlaybooks();
       this.renderAlerts();
       this.renderClients();
+      this.renderTraining();
     },
 
     renderOverview() {
@@ -926,6 +927,37 @@
             })
             .join('')
         : '<p class="empty">No clients assigned yet.</p>';
+    },
+
+    renderTraining() {
+      const grid = document.getElementById('empTrainingGrid');
+      if (!grid || !this.state) return;
+      const videos = (this.state.trainingVideos || []).filter((v) => v.is_active !== false);
+      if (!videos.length) {
+        grid.innerHTML = '<p class="empty">No training videos added yet by Admin. Ask CA Kiran Shinde Sir to add unlisted YouTube links in Team &amp; Training.</p>';
+        return;
+      }
+      grid.innerHTML = videos
+        .map(
+          (v) => `
+          <article class="panel" style="padding:14px; border:1px solid #e2e8f0;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+              <strong style="color:#0f172a; font-size:0.95rem;">${esc(v.title)}</strong>
+              <span style="font-size:0.72rem; background:#e0e7ff; color:#1e40af; padding:2px 8px; border-radius:999px; font-weight:700;">${esc(v.category || 'General')}</span>
+            </div>
+            <div style="position:relative; padding-bottom:56.25%; height:0; overflow:hidden; border-radius:10px; background:#0f172a;">
+              <iframe
+                src="https://www.youtube.com/embed/${encodeURIComponent(v.youtube_id)}"
+                title="${esc(v.title)}"
+                style="position:absolute; top:0; left:0; width:100%; height:100%; border:0;"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowfullscreen>
+              </iframe>
+            </div>
+          </article>
+        `
+        )
+        .join('');
     },
   };
 

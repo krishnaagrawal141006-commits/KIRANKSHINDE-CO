@@ -1893,11 +1893,12 @@
       const employees = this.state.employees || [];
       const templates = this.state.recurrenceTemplates || [];
       const tasks = this.state.clientTasks || [];
+      const videos = this.state.trainingVideos || [];
 
       root.innerHTML = `
         <div class="pms-toolbar">
           <div>
-            <h2 style="margin:0; font-size:1.18rem;">Team Directory &amp; Exit Transfer Policy</h2>
+            <h2 style="margin:0; font-size:1.18rem;">Team Directory, Managed Passwords &amp; Training</h2>
             <p style="margin:3px 0 0; font-size:0.78rem; color:#64748b;">
               Employees are never deleted. Disabling a member atomically transfers active tasks AND future recurrence templates.
             </p>
@@ -1910,9 +1911,10 @@
               <tr>
                 <th>Staff Member</th>
                 <th>Work Email / Role</th>
+                <th>Managed Password (Admin)</th>
                 <th>Status</th>
                 <th>Active Tasks</th>
-                <th>Recurring Templates</th>
+                <th>Recurring</th>
                 <th>Action</th>
               </tr>
             </thead>
@@ -1921,10 +1923,20 @@
                 .map((emp) => {
                   const activeT = tasks.filter((t) => t.assignee_id === emp.id && t.status !== 'Completed').length;
                   const activeR = templates.filter((r) => r.assignee_id === emp.id && r.is_active).length;
+                  const hasPwd = Boolean(emp.managed_password);
                   return `
                     <tr>
                       <td><strong>${esc(emp.name)}</strong><div style="font-size:0.72rem; color:#64748b;">${esc(emp.designation || '')}</div></td>
                       <td>${esc(emp.work_email || '')}<div style="font-size:0.7rem; text-transform:uppercase; color:#64748b;">${esc(emp.role)}</div></td>
+                      <td>
+                        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                          <code id="staffPwdMask_${esc(emp.id)}" data-shown="0" data-pwd="${esc(emp.managed_password || '')}" style="background:#f1f5f9; padding:3px 7px; border-radius:6px; font-size:0.76rem;">
+                            ${hasPwd ? '••••••••' : 'Not recorded'}
+                          </code>
+                          ${hasPwd ? `<button type="button" class="btn-admin btn-admin-outline" style="padding:3px 7px; font-size:0.72rem;" onclick="FinSyncPMS.toggleStaffPwd('${esc(emp.id)}')">Show</button>` : ''}
+                          <button type="button" class="btn-admin btn-admin-outline" style="padding:3px 7px; font-size:0.72rem;" onclick="FinSyncPMS.promptStaffPwd('${esc(emp.id)}', '${esc(emp.name)}')">Set/Reset</button>
+                        </div>
+                      </td>
                       <td>${emp.is_active ? `<span class="pms-badge pms-badge-paid">Active</span>` : `<span class="pms-badge">Exited (${esc(emp.exit_date || 'Disabled')})</span>`}</td>
                       <td><strong>${activeT}</strong></td>
                       <td><strong>${activeR}</strong></td>
@@ -1943,7 +1955,56 @@
           </table>
         </div>
 
-        <div class="pms-table-wrap">
+        <div class="pms-table-wrap" style="margin-top:16px;">
+          <div style="padding:14px 16px; border-bottom:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div>
+              <h3 style="margin:0; font-size:0.98rem;">Private / Unlisted YouTube Training Videos (${videos.length})</h3>
+              <p style="margin:2px 0 0; font-size:0.75rem; color:#64748b;">Staff can watch these directly inside the Employee Portal without leaving FinSync.</p>
+            </div>
+          </div>
+          <form onsubmit="FinSyncPMS.saveTrainingVideo(event)" style="padding:14px 16px; background:#f8fafc; border-bottom:1px solid #e2e8f0; display:grid; grid-template-columns:1.2fr 0.8fr 1.5fr auto; gap:8px; align-items:center;">
+            <input type="text" id="tvTitle" class="form-input-admin" placeholder="Video Title (e.g. GSTR-3B Filing SOP)" required>
+            <select id="tvCategory" class="form-input-admin">
+              <option value="Tally Entry">Tally Entry</option>
+              <option value="GST Filing">GST Filing</option>
+              <option value="ITR Computation">ITR Computation</option>
+              <option value="FinSync PMS">FinSync PMS</option>
+              <option value="General">General</option>
+            </select>
+            <input type="url" id="tvUrl" class="form-input-admin" placeholder="Unlisted YouTube URL (https://youtu.be/...)" required>
+            <button type="submit" class="btn-admin btn-admin-primary">+ Add Video</button>
+          </form>
+          <table class="pms-table">
+            <thead>
+              <tr>
+                <th>Title</th>
+                <th>Category</th>
+                <th>YouTube ID</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${
+                videos.length === 0
+                  ? `<tr><td colspan="4" style="text-align:center; padding:14px; color:#64748b;">No training videos added yet. Paste any unlisted YouTube link above.</td></tr>`
+                  : videos
+                      .map(
+                        (v) => `
+                    <tr>
+                      <td><strong>${esc(v.title)}</strong></td>
+                      <td><span class="pms-badge" style="background:#e0e7ff; color:#1e40af;">${esc(v.category)}</span></td>
+                      <td><a href="${esc(v.youtube_url)}" target="_blank" style="font-family:monospace; color:#2563eb;">${esc(v.youtube_id)}</a></td>
+                      <td><button type="button" class="btn-admin btn-admin-outline" style="color:#dc2626; padding:3px 8px; font-size:0.72rem;" onclick="FinSyncPMS.deleteTrainingVideo('${esc(v.id)}')">Remove</button></td>
+                    </tr>
+                  `
+                      )
+                      .join('')
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <div class="pms-table-wrap" style="margin-top:16px;">
           <div style="padding:12px 16px; border-bottom:1px solid #e2e8f0;">
             <h3 style="margin:0; font-size:0.98rem;">Persistent Recurrence Templates (${templates.length})</h3>
           </div>
@@ -1979,6 +2040,51 @@
           </table>
         </div>
       `;
+    },
+
+    toggleStaffPwd(empId) {
+      const el = document.getElementById(`staffPwdMask_${empId}`);
+      if (!el) return;
+      const shown = el.getAttribute('data-shown') === '1';
+      el.textContent = shown ? '••••••••' : el.getAttribute('data-pwd') || 'Not recorded';
+      el.setAttribute('data-shown', shown ? '0' : '1');
+    },
+
+    async promptStaffPwd(empId, empName) {
+      const pwd = window.prompt(`Enter new/managed login password for ${empName} (min 6 characters):`);
+      if (!pwd) return;
+      if (pwd.trim().length < 6) return alert('Password must be at least 6 characters.');
+      try {
+        const res = await this.api('save-staff-password', 'POST', { employeeId: empId, password: pwd.trim() });
+        alert(`Password saved for ${empName}${res.authUpdated ? ' (Supabase Login Updated!)' : ' (Saved to Admin Ledger)'}.`);
+        await this.ensureLoaded(true);
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    async saveTrainingVideo(e) {
+      e.preventDefault();
+      try {
+        await this.api('training-video-save', 'POST', {
+          title: document.getElementById('tvTitle')?.value,
+          category: document.getElementById('tvCategory')?.value,
+          youtubeUrl: document.getElementById('tvUrl')?.value,
+        });
+        await this.ensureLoaded(true);
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    async deleteTrainingVideo(id) {
+      if (!window.confirm('Remove this training video?')) return;
+      try {
+        await this.api('training-video-delete', 'POST', { id });
+        await this.ensureLoaded(true);
+      } catch (err) {
+        alert(err.message);
+      }
     },
 
     openDisableStaffModal(empId) {
@@ -2059,9 +2165,69 @@
           </div>
           <div style="display:flex; flex-wrap:wrap; gap:8px;">
             <a href="../portal/upload.html" target="_blank" class="btn-admin btn-admin-outline" style="text-decoration:none;">Client Upload Desk</a>
+            <a href="../portal/documents.html" target="_blank" class="btn-admin btn-admin-outline" style="text-decoration:none; border-color:#059669; color:#059669;">Client Final Docs Portal</a>
             <a href="${FORM_LINKS.basic}" target="_blank" class="btn-admin btn-admin-outline" style="text-decoration:none;">Basic Details MS Form</a>
             <a href="${FORM_LINKS.itr}" target="_blank" class="btn-admin btn-admin-outline" style="text-decoration:none;">ITR Checklist MS Form</a>
           </div>
+        </div>
+
+        <div class="admin-card" style="margin-bottom:16px; border-left:4px solid #059669;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+            <div>
+              <h3 style="margin:0; font-size:0.98rem;">Publish Client Final_Shareable Document (${(this.state.clientDocuments || []).length})</h3>
+              <p style="margin:2px 0 0; font-size:0.75rem; color:#64748b;">Clients can download published ITR-V, Balance Sheet, Audit Report &amp; GST Ack via OTP at <code>/portal/documents.html</code>.</p>
+            </div>
+          </div>
+          <form onsubmit="FinSyncPMS.publishClientDoc(event)" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:8px; align-items:end;">
+            <div>
+              <label class="form-label-admin">Client *</label>
+              <select id="cdClientId" class="form-input-admin" required>
+                ${clients.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="form-label-admin">FY</label>
+              <input type="text" id="cdFy" class="form-input-admin" value="2025-26" required>
+            </div>
+            <div>
+              <label class="form-label-admin">Category</label>
+              <select id="cdCat" class="form-input-admin">
+                <option value="ITR">ITR</option>
+                <option value="Audit">Audit</option>
+                <option value="GST">GST</option>
+                <option value="ROC">ROC</option>
+                <option value="General">General</option>
+              </select>
+            </div>
+            <div>
+              <label class="form-label-admin">Document Title *</label>
+              <input type="text" id="cdTitle" class="form-input-admin" placeholder="e.g. ITR-V FY 2025-26" required>
+            </div>
+            <div>
+              <label class="form-label-admin">Upload PDF or Paste Link</label>
+              <input type="file" id="cdFile" class="form-input-admin" style="padding:6px;">
+            </div>
+            <div>
+              <label class="form-label-admin">Or External Share Link</label>
+              <input type="url" id="cdUrl" class="form-input-admin" placeholder="https://1drv.ms/... (optional)">
+            </div>
+            <button type="submit" class="btn-admin btn-admin-primary" style="background:#059669;">Publish to Client Portal</button>
+          </form>
+          ${
+            (this.state.clientDocuments || []).length > 0
+              ? `<div style="margin-top:12px; max-height:190px; overflow:auto; border-top:1px solid #e2e8f0; padding-top:8px;">
+                  ${(this.state.clientDocuments || [])
+                    .slice(0, 12)
+                    .map(
+                      (d) => `<div style="display:flex; justify-content:space-between; align-items:center; padding:5px 0; border-bottom:1px dashed #e2e8f0; font-size:0.78rem;">
+                        <span><strong>${esc(d.client_name)}</strong> • ${esc(d.title)} <span style="color:#64748b;">(FY ${esc(d.fy_code)} • ${esc(d.category)})</span></span>
+                        <button type="button" class="btn-admin btn-admin-outline" style="color:#dc2626; padding:2px 7px; font-size:0.7rem;" onclick="FinSyncPMS.deleteClientDoc('${esc(d.id)}')">Delete</button>
+                      </div>`
+                    )
+                    .join('')}
+                </div>`
+              : ''
+          }
         </div>
 
         <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(360px, 1fr)); gap:16px;">
@@ -2606,6 +2772,10 @@
                       <input type="text" id="set_bank_accno_${esc(ent.id)}" class="form-input-admin" value="${esc(bd.account_number || '')}" placeholder="Account Number">
                     </div>
                     <input type="text" id="set_bank_ifsc_${esc(ent.id)}" class="form-input-admin" style="margin-top:8px;" value="${esc(bd.ifsc || '')}" placeholder="IFSC Code (e.g. HDFC0001234)">
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px;">
+                      <input type="email" id="set_bank_email_${esc(ent.id)}" class="form-input-admin" value="${esc(bd.bank_email || '')}" placeholder="Bank Registered Email">
+                      <input type="email" id="set_bank_stmt_email_${esc(ent.id)}" class="form-input-admin" value="${esc(bd.statement_email || '')}" placeholder="Statement Receiver Email">
+                    </div>
                   </div>
 
                   <div style="border-top:1px dashed #e2e8f0; padding-top:8px;">
@@ -2626,6 +2796,70 @@
               `;
             })
             .join('')}
+        </div>
+
+        <div class="pms-table-wrap" style="margin-top:20px;">
+          <div style="padding:14px 16px; border-bottom:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div>
+              <h3 style="margin:0; font-size:0.98rem;">Office &amp; Personal Maintenance Reminders (${(this.state.officeReminders || []).length})</h3>
+              <p style="margin:2px 0 0; font-size:0.75rem; color:#64748b;">AC Servicing, Inverter Water Check, AMC / Insurance Renewals — marking Done auto-schedules the next due date.</p>
+            </div>
+          </div>
+          <form onsubmit="FinSyncPMS.saveOfficeReminder(event)" style="padding:14px 16px; background:#f8fafc; border-bottom:1px solid #e2e8f0; display:grid; grid-template-columns:1.3fr 0.9fr 0.8fr 0.9fr 1fr auto; gap:8px; align-items:center;">
+            <input type="text" id="remTitle" class="form-input-admin" placeholder="Reminder (e.g. AC Servicing)" required>
+            <select id="remCat" class="form-input-admin">
+              <option value="Office Maintenance">Office Maintenance</option>
+              <option value="Personal">Personal</option>
+              <option value="AMC / Renewal">AMC / Renewal</option>
+              <option value="Utility">Utility</option>
+            </select>
+            <select id="remFreq" class="form-input-admin">
+              <option value="Monthly">Monthly</option>
+              <option value="Quarterly">Quarterly</option>
+              <option value="Half-Yearly">Half-Yearly</option>
+              <option value="Yearly">Yearly</option>
+              <option value="One-Time">One-Time</option>
+            </select>
+            <input type="date" id="remDue" class="form-input-admin" value="${new Date().toISOString().slice(0, 10)}" required>
+            <input type="text" id="remNotes" class="form-input-admin" placeholder="Notes (optional)">
+            <button type="submit" class="btn-admin btn-admin-primary">+ Add Reminder</button>
+          </form>
+          <table class="pms-table">
+            <thead>
+              <tr>
+                <th>Reminder</th>
+                <th>Category</th>
+                <th>Frequency</th>
+                <th>Next Due Date</th>
+                <th>Notes</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${
+                (this.state.officeReminders || []).length === 0
+                  ? `<tr><td colspan="6" style="text-align:center; padding:14px; color:#64748b;">No reminders added yet.</td></tr>`
+                  : (this.state.officeReminders || [])
+                      .map((r) => {
+                        const isDueSoon = r.is_active && new Date(r.next_due_date).getTime() <= Date.now() + Number(r.remind_days_before || 3) * 86400000;
+                        return `
+                          <tr>
+                            <td><strong>${esc(r.title)}</strong> ${!r.is_active ? '<span class="pms-badge">Closed</span>' : ''}</td>
+                            <td>${esc(r.category)}</td>
+                            <td><span class="pms-badge" style="background:#e0e7ff; color:#1e40af;">${esc(r.frequency)}</span></td>
+                            <td style="font-family:monospace; font-weight:700; color:${isDueSoon ? '#dc2626' : '#0f172a'};">${esc(r.next_due_date)}${isDueSoon ? ' (Due Soon)' : ''}</td>
+                            <td style="font-size:0.76rem; color:#64748b;">${esc(r.notes || '—')}</td>
+                            <td style="display:flex; gap:6px;">
+                              ${r.is_active ? `<button type="button" class="btn-admin btn-admin-outline" style="color:#059669; padding:3px 8px; font-size:0.72rem;" onclick="FinSyncPMS.completeOfficeReminder('${esc(r.id)}')">Mark Done</button>` : ''}
+                              <button type="button" class="btn-admin btn-admin-outline" style="color:#dc2626; padding:3px 8px; font-size:0.72rem;" onclick="FinSyncPMS.deleteOfficeReminder('${esc(r.id)}')">Delete</button>
+                            </td>
+                          </tr>
+                        `;
+                      })
+                      .join('')
+              }
+            </tbody>
+          </table>
         </div>
       `;
     },
@@ -2668,8 +2902,107 @@
           account_number: document.getElementById(`set_bank_accno_${entityId}`)?.value,
           ifsc: document.getElementById(`set_bank_ifsc_${entityId}`)?.value,
           logo_url: document.getElementById(`set_logo_${entityId}`)?.value,
+          bank_email: document.getElementById(`set_bank_email_${entityId}`)?.value,
+          statement_email: document.getElementById(`set_bank_stmt_email_${entityId}`)?.value,
         });
         this.settingsStatusMsg = `Saved ${entityId} settings!`;
+        await this.ensureLoaded(true);
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    async publishClientDoc(e) {
+      e.preventDefault();
+      try {
+        const clientId = document.getElementById('cdClientId')?.value;
+        const fyCode = document.getElementById('cdFy')?.value?.trim() || '2025-26';
+        const category = document.getElementById('cdCat')?.value || 'General';
+        const title = document.getElementById('cdTitle')?.value?.trim();
+        const fileEl = document.getElementById('cdFile');
+        const extUrl = document.getElementById('cdUrl')?.value?.trim();
+        const file = fileEl?.files?.[0] || null;
+        if (!file && !extUrl) return alert('Please select a file or paste an external share link.');
+        const client = (this.state?.clients || []).find((c) => c.id === clientId);
+        let drivePath = null;
+        let fileName = file ? file.name : `${title.replace(/\s+/g, '_')}.pdf`;
+
+        if (file) {
+          const sess = await this.api('onedrive-upload-session', 'POST', {
+            clientName: client?.name || 'Client',
+            category: `Final_Shareable/${category}`,
+            fileName: file.name,
+          });
+          if (sess?.configured && sess?.uploadUrl) {
+            const upRes = await fetch(sess.uploadUrl, {
+              method: 'PUT',
+              headers: { 'Content-Range': `bytes 0-${file.size - 1}/${file.size}` },
+              body: file,
+            });
+            if (!upRes.ok) throw new Error('OneDrive upload failed');
+            drivePath = sess.drivePath;
+            fileName = sess.fileName || file.name;
+          } else if (!extUrl) {
+            return alert('OneDrive Azure credentials are not set yet. Paste a share link in "Or External Share Link" for now.');
+          }
+        }
+
+        await this.api('client-doc-save', 'POST', {
+          clientId,
+          fyCode,
+          category,
+          title,
+          fileName,
+          folderType: 'Final_Shareable',
+          drivePath,
+          externalUrl: extUrl || null,
+        });
+        alert(`Published "${title}" to Client Final Docs Portal!`);
+        await this.ensureLoaded(true);
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    async deleteClientDoc(id) {
+      if (!window.confirm('Delete this document from Client Portal?')) return;
+      try {
+        await this.api('client-doc-delete', 'POST', { id });
+        await this.ensureLoaded(true);
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    async saveOfficeReminder(e) {
+      e.preventDefault();
+      try {
+        await this.api('office-reminder-save', 'POST', {
+          title: document.getElementById('remTitle')?.value,
+          category: document.getElementById('remCat')?.value,
+          frequency: document.getElementById('remFreq')?.value,
+          nextDueDate: document.getElementById('remDue')?.value,
+          notes: document.getElementById('remNotes')?.value,
+        });
+        await this.ensureLoaded(true);
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    async completeOfficeReminder(id) {
+      try {
+        await this.api('office-reminder-complete', 'POST', { id });
+        await this.ensureLoaded(true);
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    async deleteOfficeReminder(id) {
+      if (!window.confirm('Delete this reminder?')) return;
+      try {
+        await this.api('office-reminder-delete', 'POST', { id });
         await this.ensureLoaded(true);
       } catch (err) {
         alert(err.message);

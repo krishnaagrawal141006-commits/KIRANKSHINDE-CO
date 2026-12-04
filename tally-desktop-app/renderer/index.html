@@ -118,22 +118,22 @@
       </section>
 
       <!-- Multi-Connector & Client Company Lock Bar (RDP Multi-User Safe) -->
-      <section class="card" id="multiConnectorBar" style="margin-bottom:14px; padding:14px 16px; border:1px solid rgba(251,191,36,0.35);">
+      <section class="card multi-connector-card" id="multiConnectorBar">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-          <div style="font-size:0.8rem; font-weight:800; letter-spacing:0.6px; color:#fbbf24;">
+          <div style="font-size:0.8rem; font-weight:800; letter-spacing:0.6px; color:#b45309;">
             <i class="fa-solid fa-diagram-project"></i> MULTI-CONNECTOR &amp; CLIENT COMPANY LOCK (RDP SAFE)
           </div>
-          <span id="mcLockBadge" style="font-size:0.74rem; padding:3px 9px; border-radius:999px; background:rgba(16,185,129,0.16); color:#34d399; font-weight:700;">Auto Company Mode</span>
+          <span id="mcLockBadge" style="font-size:0.74rem; padding:3px 9px; border-radius:999px; background:#ecfdf5; color:#059669; border:1px solid #a7f3d0; font-weight:700;">Auto Company Mode</span>
         </div>
         <div style="display:grid; grid-template-columns:1fr 1.2fr 1.4fr auto auto; gap:8px; align-items:center;">
-          <input type="text" id="mcConnectorName" placeholder="Desk Name (e.g. CA Cabin)" style="padding:7px 10px; border-radius:8px; border:1px solid rgba(255,255,255,0.16); background:rgba(255,255,255,0.06); color:#fff; font-size:0.8rem;">
-          <select id="mcTallyUrl" style="padding:7px 10px; border-radius:8px; border:1px solid rgba(255,255,255,0.16); background:#0f172a; color:#fff; font-size:0.8rem;">
+          <input type="text" id="mcConnectorName" class="mc-input" placeholder="Desk Name (e.g. CA Cabin)">
+          <select id="mcTallyUrl" class="mc-input">
             <option value="http://127.0.0.1:9000">Port 9000 (127.0.0.1:9000)</option>
             <option value="http://127.0.0.1:9001">Port 9001 (127.0.0.1:9001)</option>
             <option value="http://127.0.0.1:9002">Port 9002 (127.0.0.1:9002)</option>
             <option value="http://127.0.0.1:9003">Port 9003 (127.0.0.1:9003)</option>
           </select>
-          <select id="mcLockedCompany" style="padding:7px 10px; border-radius:8px; border:1px solid rgba(255,255,255,0.16); background:#0f172a; color:#fff; font-size:0.8rem;">
+          <select id="mcLockedCompany" class="mc-input">
             <option value="">Auto (Active Tally Company)</option>
           </select>
           <button type="button" class="btn btn-secondary" id="btnScanTallyPorts" title="Scan running Tally instances (Ports 9000-9020)">

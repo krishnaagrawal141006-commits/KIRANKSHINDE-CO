@@ -2170,90 +2170,148 @@
         };
       });
 
+      const totalPayroll = rows.reduce((s, r) => s + r.netSalary, 0);
+      const totalTeamHours = rows.reduce((s, r) => s + r.totalHours, 0).toFixed(1);
+      const totalTeamOt = rows.reduce((s, r) => s + r.otHours, 0).toFixed(1);
+      const totalBankAudits = rows.reduce((s, r) => s + r.bankAuditDays, 0);
+      const publishedCount = rows.filter((r) => r.saved.slip_status === 'PUBLISHED').length;
+
       root.innerHTML = `
-        <div class="pms-toolbar">
+        <div style="background:linear-gradient(135deg,#0f172a 0%,#1e293b 100%); color:#fff; border-radius:16px; padding:20px 24px; margin-bottom:16px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px; box-shadow:0 10px 25px rgba(15,23,42,0.12);">
           <div>
-            <h2 style="margin:0; font-size:1.18rem;">Employee HR, Monthly Report, 5-Star Rating &amp; Salary Slips</h2>
-            <p style="margin:3px 0 0; font-size:0.78rem; color:#64748b;">
-              CA Admin-only panel: Track monthly hours, Bank Audit days, overtime, rate 1–5 stars, and publish employee Salary Slips.
-            </p>
+            <div style="font-size:0.72rem; letter-spacing:1.2px; text-transform:uppercase; color:#fbbf24; font-weight:700;">CA ADMIN PAYROLL &amp; PERFORMANCE DESK</div>
+            <h2 style="margin:4px 0 2px; font-size:1.3rem; color:#fff;">Employee HR, 5-Star Rating &amp; Salary Slips</h2>
+            <p style="margin:0; font-size:0.8rem; color:#cbd5e1;">Track monthly hours, Bank Audit OTP days, overtime, rate 1–5 stars &amp; publish employee Salary Slips.</p>
           </div>
-          <div style="display:flex; gap:8px; align-items:center;">
-            <label style="font-size:0.8rem; font-weight:700;">Month:</label>
-            <input type="month" class="form-input-admin" style="width:auto;" value="${esc(monthKey)}" onchange="FinSyncPMS.setHrMonth(this.value)">
+          <div style="display:flex; gap:10px; align-items:center; background:rgba(255,255,255,0.08); padding:8px 14px; border-radius:12px; border:1px solid rgba(255,255,255,0.14);">
+            <label style="font-size:0.8rem; font-weight:700; color:#e2e8f0;"><i class="fa-regular fa-calendar"></i> Month:</label>
+            <input type="month" class="form-input-admin" style="width:auto; background:#fff; color:#0f172a; font-weight:700; border:none;" value="${esc(monthKey)}" onchange="FinSyncPMS.setHrMonth(this.value)">
           </div>
         </div>
 
-        <div class="pms-table-wrap">
-          <table class="pms-table">
-            <thead>
-              <tr>
-                <th>Employee</th>
-                <th>Monthly Performance (${esc(monthKey)})</th>
-                <th>CA 5-Star Rating</th>
-                <th>Salary &amp; Incentive Breakdown (₹)</th>
-                <th>Publish</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${rows
-                .map((r) => {
-                  const id = esc(r.emp.id);
-                  const starHtml = [1, 2, 3, 4, 5]
-                    .map(
-                      (n) =>
-                        `<button type="button" onclick="FinSyncPMS.setHrStar('${id}', ${n})" style="background:none; border:none; cursor:pointer; font-size:1.15rem; padding:0 1px; color:${n <= r.stars ? '#f59e0b' : '#cbd5e1'};">★</button>`
-                    )
-                    .join('');
-                  return `
-                    <tr>
-                      <td>
-                        <strong>${esc(r.emp.name)}</strong>
-                        <div style="font-size:0.72rem; color:#64748b;">${esc(r.emp.designation || r.emp.role)}</div>
-                        <div style="margin-top:6px; font-size:0.72rem;">
-                          Base: ₹<input type="number" id="hr_cfg_base_${id}" value="${r.baseSalary}" style="width:76px; padding:2px 4px; border:1px solid #cbd5e1; border-radius:4px;">
-                          OT/h: ₹<input type="number" id="hr_cfg_ot_${id}" value="${r.otRate}" style="width:58px; padding:2px 4px; border:1px solid #cbd5e1; border-radius:4px;">
-                          <button type="button" class="btn-admin btn-admin-outline" style="padding:2px 6px; font-size:0.68rem;" onclick="FinSyncPMS.saveHrConfig('${id}')">Save Rate</button>
-                        </div>
-                      </td>
-                      <td style="font-size:0.78rem; line-height:1.45;">
-                        <div><strong>${r.totalHours}h</strong> total • <strong style="color:#2563eb;">${r.otHours}h OT</strong></div>
-                        <div>Attendance: <strong>${r.attDays}d</strong> (Bank Audit: <strong>${r.bankAuditDays}d</strong>)</div>
-                        <div>Completed: <strong>${r.completedCount}</strong> tasks (Avg: ${r.avgCompletionMins}m)</div>
-                      </td>
-                      <td>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:12px; margin-bottom:18px;">
+          <div style="background:#fff; border:1px solid #e2e8f0; border-left:4px solid #059669; border-radius:12px; padding:14px 16px;">
+            <div style="font-size:0.72rem; font-weight:700; color:#64748b; text-transform:uppercase;">Est. Monthly Payroll</div>
+            <div style="font-size:1.35rem; font-weight:800; color:#0f172a; margin-top:4px;">₹ ${totalPayroll.toLocaleString('en-IN')}</div>
+          </div>
+          <div style="background:#fff; border:1px solid #e2e8f0; border-left:4px solid #2563eb; border-radius:12px; padding:14px 16px;">
+            <div style="font-size:0.72rem; font-weight:700; color:#64748b; text-transform:uppercase;">Team Hours / Overtime</div>
+            <div style="font-size:1.35rem; font-weight:800; color:#0f172a; margin-top:4px;">${totalTeamHours}h <span style="font-size:0.85rem; color:#2563eb;">(${totalTeamOt}h OT)</span></div>
+          </div>
+          <div style="background:#fff; border:1px solid #e2e8f0; border-left:4px solid #8b5cf6; border-radius:12px; padding:14px 16px;">
+            <div style="font-size:0.72rem; font-weight:700; color:#64748b; text-transform:uppercase;">Bank Audit Check-Ins</div>
+            <div style="font-size:1.35rem; font-weight:800; color:#0f172a; margin-top:4px;">${totalBankAudits} <span style="font-size:0.85rem; color:#64748b;">verified days</span></div>
+          </div>
+          <div style="background:#fff; border:1px solid #e2e8f0; border-left:4px solid #f59e0b; border-radius:12px; padding:14px 16px;">
+            <div style="font-size:0.72rem; font-weight:700; color:#64748b; text-transform:uppercase;">Salary Slips Published</div>
+            <div style="font-size:1.35rem; font-weight:800; color:#0f172a; margin-top:4px;">${publishedCount} / ${rows.length} <span style="font-size:0.85rem; color:#d97706;">staff</span></div>
+          </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(460px, 1fr)); gap:16px;">
+          ${rows
+            .map((r) => {
+              const id = esc(r.emp.id);
+              const initials = String(r.emp.name || 'S').split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+              const isPublished = r.saved.slip_status === 'PUBLISHED';
+              const starHtml = [1, 2, 3, 4, 5]
+                .map(
+                  (n) =>
+                    `<button type="button" onclick="FinSyncPMS.setHrStar('${id}', ${n})" style="background:none; border:none; cursor:pointer; font-size:1.35rem; line-height:1; padding:0 2px; transition:transform .12s; color:${n <= r.stars ? '#f59e0b' : '#cbd5e1'};">★</button>`
+                )
+                .join('');
+              return `
+                <div style="background:#fff; border:1px solid #e2e8f0; border-radius:16px; padding:18px; box-shadow:0 6px 18px rgba(15,23,42,0.04); display:flex; flex-direction:column; gap:14px;">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; border-bottom:1px solid #f1f5f9; padding-bottom:12px;">
+                    <div style="display:flex; align-items:center; gap:12px;">
+                      <div style="width:44px; height:44px; border-radius:12px; background:linear-gradient(135deg,#0f172a,#334155); color:#fbbf24; font-weight:800; display:flex; align-items:center; justify-content:center; font-size:0.95rem;">${esc(initials)}</div>
+                      <div>
+                        <strong style="font-size:1.02rem; color:#0f172a;">${esc(r.emp.name)}</strong>
+                        <div style="font-size:0.76rem; color:#64748b;">${esc(r.emp.designation || r.emp.role)}</div>
+                      </div>
+                    </div>
+                    <span class="pms-badge ${isPublished ? 'pms-badge-paid' : ''}" style="padding:5px 10px; font-weight:700; ${isPublished ? '' : 'background:#f1f5f9; color:#475569;'}">
+                      ${isPublished ? '✓ PUBLISHED' : 'DRAFT'}
+                    </span>
+                  </div>
+
+                  <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:8px;">
+                    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:8px 10px; text-align:center;">
+                      <div style="font-size:0.68rem; color:#64748b; font-weight:700;">TOTAL HRS</div>
+                      <strong style="font-size:0.95rem; color:#0f172a;">${r.totalHours}h</strong>
+                    </div>
+                    <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:8px 10px; text-align:center;">
+                      <div style="font-size:0.68rem; color:#1d4ed8; font-weight:700;">OVERTIME</div>
+                      <strong style="font-size:0.95rem; color:#1e40af;">${r.otHours}h</strong>
+                    </div>
+                    <div style="background:#f5f3ff; border:1px solid #ddd6fe; border-radius:10px; padding:8px 10px; text-align:center;">
+                      <div style="font-size:0.68rem; color:#6d28d9; font-weight:700;">ATTENDANCE</div>
+                      <strong style="font-size:0.95rem; color:#5b21b6;">${r.attDays}d <span style="font-size:0.7rem;">(${r.bankAuditDays} BA)</span></strong>
+                    </div>
+                    <div style="background:#ecfdf5; border:1px solid #a7f3d0; border-radius:10px; padding:8px 10px; text-align:center;">
+                      <div style="font-size:0.68rem; color:#047857; font-weight:700;">TASKS DONE</div>
+                      <strong style="font-size:0.95rem; color:#065f46;">${r.completedCount} <span style="font-size:0.7rem;">(${r.avgCompletionMins}m)</span></strong>
+                    </div>
+                  </div>
+
+                  <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:12px; padding:10px 12px; display:flex; flex-direction:column; gap:8px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                      <span style="font-size:0.75rem; font-weight:700; color:#92400e;">CA 5-Star Performance Rating</span>
+                      <div style="display:flex; align-items:center; gap:6px;">
                         <div id="hr_stars_wrap_${id}" data-stars="${r.stars}">${starHtml}</div>
-                        <input type="text" id="hr_remark_${id}" class="form-input-admin" style="margin-top:6px; font-size:0.74rem; padding:4px 8px;" value="${esc(r.saved.rating_remark || '')}" placeholder="CA Rating Remark...">
-                      </td>
-                      <td style="font-size:0.76rem;">
-                        <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px;">
-                          <label>OT Pay: <input type="number" id="hr_otpay_${id}" value="${r.overtimePay}" oninput="FinSyncPMS.recalcHrRow('${id}')" style="width:70px; padding:2px 4px; border:1px solid #cbd5e1; border-radius:4px;"></label>
-                          <label>Incentive: <input type="number" id="hr_inc_${id}" value="${r.incentive}" oninput="FinSyncPMS.recalcHrRow('${id}')" style="width:70px; padding:2px 4px; border:1px solid #cbd5e1; border-radius:4px;"></label>
-                          <label>Deduct: <input type="number" id="hr_ded_${id}" value="${r.deductions}" oninput="FinSyncPMS.recalcHrRow('${id}')" style="width:70px; padding:2px 4px; border:1px solid #cbd5e1; border-radius:4px;"></label>
-                          <div>Net: <strong id="hr_net_${id}" style="color:#059669;">₹ ${r.netSalary.toLocaleString('en-IN')}</strong></div>
-                        </div>
-                        <input type="hidden" id="hr_meta_${id}" value='${JSON.stringify({
-                          totalHours: r.totalHours,
-                          otHours: r.otHours,
-                          attDays: r.attDays,
-                          bankAuditDays: r.bankAuditDays,
-                          completedCount: r.completedCount,
-                          avgCompletionMins: r.avgCompletionMins,
-                        })}'>
-                      </td>
-                      <td>
-                        <div style="display:flex; flex-direction:column; gap:5px;">
-                          <span class="pms-badge ${r.saved.slip_status === 'PUBLISHED' ? 'pms-badge-paid' : ''}">${esc(r.saved.slip_status || 'DRAFT')}</span>
-                          <button type="button" class="btn-admin btn-admin-outline" style="padding:3px 8px; font-size:0.72rem;" onclick="FinSyncPMS.saveHrPayroll('${id}', 'DRAFT')">Save Draft</button>
-                          <button type="button" class="btn-admin btn-admin-primary" style="padding:3px 8px; font-size:0.72rem; background:#059669;" onclick="FinSyncPMS.saveHrPayroll('${id}', 'PUBLISHED')">Publish Slip</button>
-                        </div>
-                      </td>
-                    </tr>
-                  `;
-                })
-                .join('')}
-            </tbody>
-          </table>
+                        <span id="hr_star_score_${id}" style="font-size:0.76rem; font-weight:800; color:#b45309; background:#fef3c7; padding:2px 7px; border-radius:999px;">${r.stars}/5</span>
+                      </div>
+                    </div>
+                    <input type="text" id="hr_remark_${id}" class="form-input-admin" style="background:#fff; font-size:0.78rem; padding:6px 10px;" value="${esc(r.saved.rating_remark || '')}" placeholder="Write CA appreciation or improvement remark...">
+                  </div>
+
+                  <div style="display:grid; grid-template-columns:repeat(5, 1fr); gap:8px;">
+                    <div>
+                      <label style="display:block; font-size:0.68rem; font-weight:700; color:#64748b; margin-bottom:3px;">Base (₹)</label>
+                      <input type="number" id="hr_cfg_base_${id}" class="form-input-admin" style="padding:6px 8px; font-size:0.8rem;" value="${r.baseSalary}" oninput="FinSyncPMS.recalcHrRow('${id}')">
+                    </div>
+                    <div>
+                      <label style="display:block; font-size:0.68rem; font-weight:700; color:#64748b; margin-bottom:3px;">OT/hr (₹)</label>
+                      <input type="number" id="hr_cfg_ot_${id}" class="form-input-admin" style="padding:6px 8px; font-size:0.8rem;" value="${r.otRate}">
+                    </div>
+                    <div>
+                      <label style="display:block; font-size:0.68rem; font-weight:700; color:#64748b; margin-bottom:3px;">OT Pay (₹)</label>
+                      <input type="number" id="hr_otpay_${id}" class="form-input-admin" style="padding:6px 8px; font-size:0.8rem;" value="${r.overtimePay}" oninput="FinSyncPMS.recalcHrRow('${id}')">
+                    </div>
+                    <div>
+                      <label style="display:block; font-size:0.68rem; font-weight:700; color:#059669; margin-bottom:3px;">Incentive (₹)</label>
+                      <input type="number" id="hr_inc_${id}" class="form-input-admin" style="padding:6px 8px; font-size:0.8rem;" value="${r.incentive}" oninput="FinSyncPMS.recalcHrRow('${id}')">
+                    </div>
+                    <div>
+                      <label style="display:block; font-size:0.68rem; font-weight:700; color:#dc2626; margin-bottom:3px;">Deduct (₹)</label>
+                      <input type="number" id="hr_ded_${id}" class="form-input-admin" style="padding:6px 8px; font-size:0.8rem;" value="${r.deductions}" oninput="FinSyncPMS.recalcHrRow('${id}')">
+                    </div>
+                  </div>
+
+                  <input type="hidden" id="hr_meta_${id}" value='${JSON.stringify({
+                    totalHours: r.totalHours,
+                    otHours: r.otHours,
+                    attDays: r.attDays,
+                    bankAuditDays: r.bankAuditDays,
+                    completedCount: r.completedCount,
+                    avgCompletionMins: r.avgCompletionMins,
+                  })}'>
+
+                  <div style="background:#f8fafc; border-radius:12px; padding:10px 14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                    <div>
+                      <span style="font-size:0.72rem; color:#64748b; font-weight:700; text-transform:uppercase;">Net Payable</span>
+                      <div id="hr_net_${id}" style="font-size:1.18rem; font-weight:800; color:#059669;">₹ ${r.netSalary.toLocaleString('en-IN')}</div>
+                    </div>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                      <button type="button" class="btn-admin btn-admin-outline" style="padding:6px 10px; font-size:0.75rem;" onclick="FinSyncPMS.saveHrConfig('${id}')">Save Rate</button>
+                      <button type="button" class="btn-admin btn-admin-outline" style="padding:6px 10px; font-size:0.75rem;" onclick="FinSyncPMS.saveHrPayroll('${id}', 'DRAFT')">Save Draft</button>
+                      <button type="button" class="btn-admin btn-admin-primary" style="padding:6px 12px; font-size:0.75rem; background:#059669;" onclick="FinSyncPMS.saveHrPayroll('${id}', 'PUBLISHED')"><i class="fa-solid fa-paper-plane"></i> Publish Slip</button>
+                    </div>
+                  </div>
+                </div>
+              `;
+            })
+            .join('')}
         </div>
       `;
     },
@@ -2270,6 +2328,8 @@
       [...wrap.querySelectorAll('button')].forEach((btn, idx) => {
         btn.style.color = idx + 1 <= stars ? '#f59e0b' : '#cbd5e1';
       });
+      const scoreEl = document.getElementById(`hr_star_score_${empId}`);
+      if (scoreEl) scoreEl.textContent = `${stars}/5`;
     },
 
     recalcHrRow(empId) {

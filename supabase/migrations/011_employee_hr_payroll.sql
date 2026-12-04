@@ -73,3 +73,4 @@ drop policy if exists "Authenticated can read employee_monthly_reviews" on publi
 create policy "Authenticated can read employee_monthly_reviews"
   on public.employee_monthly_reviews for select to authenticated
   using (true);
+

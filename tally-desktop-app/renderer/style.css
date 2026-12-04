@@ -495,29 +495,30 @@ body {
 }
 
 .log-time {
-  color: var(--text-dim);
-  font-size: 0.7rem;
+  color: #475569;
+  font-size: 0.72rem;
+  font-weight: 600;
   flex-shrink: 0;
 }
 
 .log-tag {
-  font-size: 0.62rem;
-  font-weight: 700;
-  padding: 1px 5px;
-  border-radius: 3px;
+  font-size: 0.64rem;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 4px;
   flex-shrink: 0;
   text-transform: uppercase;
 }
 
-.tag-info { background: rgba(59, 130, 246, 0.2); color: #93c5fd; }
-.tag-success { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
-.tag-warn { background: rgba(245, 158, 11, 0.2); color: #fde68a; }
-.tag-error { background: rgba(244, 63, 94, 0.2); color: #fca5a5; }
+.tag-info { background: #dbeafe; color: #1d4ed8; }
+.tag-success { background: #dcfce7; color: #15803d; }
+.tag-warn { background: #fef3c7; color: #b45309; }
+.tag-error { background: #fee2e2; color: #b91c1c; }
 
-.log-info .log-text { color: #cbd5e1; }
-.log-success .log-text { color: #6ee7b7; font-weight: 600; }
-.log-warn .log-text { color: #fde68a; }
-.log-error .log-text { color: #fda4af; }
+.log-info .log-text { color: #1e293b; font-weight: 500; }
+.log-success .log-text { color: #047857; font-weight: 700; }
+.log-warn .log-text { color: #b45309; font-weight: 600; }
+.log-error .log-text { color: #b91c1c; font-weight: 700; }
 
 /* ================= 7. BANK CONVERTER TAB STYLES ================= */
 .bank-converter-container {

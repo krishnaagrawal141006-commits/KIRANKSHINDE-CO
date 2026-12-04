@@ -41,6 +41,7 @@
         <button class="nav" data-view="playbooks"><i class="fa-solid fa-book-open"></i> <span>13 ODS Playbooks</span></button>
         <button class="nav" data-view="alerts"><i class="fa-solid fa-bell"></i> <span>Client Docs &amp; Alerts</span> <em class="nav-pill alert" id="navAlertPill" style="display:none;">0</em></button>
         <button class="nav" data-view="clients"><i class="fa-solid fa-address-book"></i> <span>My Clients</span></button>
+        <button class="nav" data-view="salary"><i class="fa-solid fa-file-invoice-dollar"></i> <span>Salary Slip</span></button>
         <button class="nav" data-view="training"><i class="fa-brands fa-youtube"></i> <span>Training Videos</span></button>
         <button class="nav" data-view="rules"><i class="fa-solid fa-shield-halved"></i> <span>Rules &amp; Tools</span></button>
         <a class="nav" href="calculators.html" target="_blank" style="text-decoration:none;"><i class="fa-solid fa-calculator"></i> <span>Calculator Hub</span></a>
@@ -92,6 +93,17 @@
             <div id="todayEvents" class="event-list"><p class="empty">No alerts yet.</p></div>
           </section>
         </div>
+
+        <!-- ATTENDANCE, BANK AUDIT OTP & OVERTIME -->
+        <section class="panel" style="margin-top:18px;" id="empAttendanceCard">
+          <div class="panel-head" style="flex-wrap:wrap; gap:10px;">
+            <div>
+              <p class="eyebrow">DAILY ATTENDANCE &amp; FIELD WORK</p>
+              <h2>Office Attendance, Bank Audit OTP Check-In &amp; Overtime</h2>
+            </div>
+          </div>
+          <div id="empAttendanceBody" style="margin-top:12px;">Loading attendance...</div>
+        </section>
       </div>
 
       <!-- MY TASKS & SPLIT -->
@@ -172,6 +184,21 @@
         <section class="panel">
           <div class="panel-head"><div><p class="eyebrow">CLIENT DIRECTORY</p><h2>Clients Assigned to Me</h2></div></div>
           <div id="clientList" class="client-grid"><p class="empty">No clients assigned yet.</p></div>
+        </section>
+      </div>
+
+      <!-- SALARY SLIP -->
+      <div id="view-salary" class="view hidden">
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <p class="eyebrow">MONTHLY PAYROLL &amp; CA RATING</p>
+              <h2>My Salary Slips, Overtime &amp; Incentive</h2>
+            </div>
+          </div>
+          <div id="empSalaryRoot" style="margin-top:14px;">
+            <p class="empty">Loading salary slips...</p>
+          </div>
         </section>
       </div>
 

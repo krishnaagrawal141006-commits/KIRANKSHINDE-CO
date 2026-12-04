@@ -346,7 +346,7 @@ function advanceReminderDate(dateStr, frequency) {
 }
 
 async function handleBootstrap(cfg, actor) {
-  const [tasksMaster, odsWorkflows, billingEntities, employees, clients, clientTasksRaw, recurrenceRaw, taskLogsRaw, invoicesRaw, subassignmentsRaw, notificationsRaw, clientDocsRaw, trainingVideosRaw, officeRemindersRaw] =
+  const [tasksMaster, odsWorkflows, billingEntities, employees, clients, clientTasksRaw, recurrenceRaw, taskLogsRaw, invoicesRaw, subassignmentsRaw, notificationsRaw, clientDocsRaw, trainingVideosRaw, officeRemindersRaw, attendanceRaw, monthlyReviewsRaw] =
     await Promise.all([
       sbRest(cfg, 'tasks_master?select=*&order=id.asc'),
       sbRest(cfg, 'ods_workflow_templates?select=*&order=sheet_index.asc').catch(() => []),
@@ -362,6 +362,8 @@ async function handleBootstrap(cfg, actor) {
       sbRest(cfg, 'client_documents?select=*&order=created_at.desc').catch(() => []),
       sbRest(cfg, 'training_videos?select=*&order=sort_order.asc,created_at.desc').catch(() => []),
       sbRest(cfg, 'office_reminders?select=*&order=next_due_date.asc').catch(() => []),
+      sbRest(cfg, 'employee_attendance?select=*&order=work_date.desc,created_at.desc').catch(() => []),
+      sbRest(cfg, 'employee_monthly_reviews?select=*&order=month_key.desc,created_at.desc').catch(() => []),
     ]);
 
   const taskMap = new Map((tasksMaster || []).map((t) => [t.id, t]));
@@ -486,13 +488,32 @@ async function handleBootstrap(cfg, actor) {
       const nowIso = new Date().toISOString();
       const otpRows = await sbRest(
         cfg,
-        `otp_verifications?select=id,target_id,target_email,payload,expires_at,created_at&purpose=eq.manual_time_entry&consumed_at=is.null&expires_at=gt.${encodeURIComponent(nowIso)}&order=created_at.desc`
+        `otp_verifications?select=id,purpose,target_id,target_email,payload,expires_at,created_at&purpose=in.(manual_time_entry,bank_audit_checkin)&consumed_at=is.null&expires_at=gt.${encodeURIComponent(nowIso)}&order=created_at.desc`
       );
       pendingTimeOtps = Array.isArray(otpRows) ? otpRows : [];
     } catch {
       pendingTimeOtps = [];
     }
   }
+
+  const todayMs = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`).getTime();
+  const upcomingDueAlerts = clientTasks
+    .filter((t) => t.status !== 'Completed' && t.due_date)
+    .map((t) => {
+      const dueMs = new Date(`${String(t.due_date).slice(0, 10)}T00:00:00Z`).getTime();
+      const daysLeft = Math.round((dueMs - todayMs) / 86400000);
+      return { ...t, days_left: daysLeft };
+    })
+    .filter((t) => t.days_left <= 7)
+    .sort((a, b) => a.days_left - b.days_left);
+
+  const visibleAttendance = actor.isAdmin
+    ? (attendanceRaw || [])
+    : (attendanceRaw || []).filter((a) => a.employee_id === actor.employeeId);
+
+  const visibleReviews = actor.isAdmin
+    ? (monthlyReviewsRaw || [])
+    : (monthlyReviewsRaw || []).filter((r) => r.employee_id === actor.employeeId && r.slip_status === 'PUBLISHED');
 
   return {
     mode: 'supabase_live',
@@ -512,6 +533,9 @@ async function handleBootstrap(cfg, actor) {
     clientDocuments: clientDocsRaw || [],
     trainingVideos: trainingVideosRaw || [],
     officeReminders: officeRemindersRaw || [],
+    attendanceLogs: visibleAttendance,
+    monthlyReviews: visibleReviews,
+    upcomingDueAlerts,
   };
 }
 
@@ -1347,6 +1371,241 @@ module.exports = async function handler(req, res) {
       if (!id) return res.status(400).json({ error: 'Reminder id required' });
       await sbRest(cfg, `office_reminders?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
       return res.status(200).json({ ok: true });
+    }
+
+    if (action === 'attendance-checkin' && req.method === 'POST') {
+      const empId = actor.isAdmin && body.employeeId ? String(body.employeeId) : actor.employeeId;
+      if (!empId) return res.status(400).json({ error: 'Employee profile not linked' });
+      const workDate = String(body.workDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
+      const attendanceType = ['OFFICE', 'HALF_DAY', 'LEAVE'].includes(body.attendanceType) ? body.attendanceType : 'OFFICE';
+      const totalMinutes = Math.max(0, Number(body.totalMinutes || 0));
+      const overtimeMinutes = Math.max(0, Number(body.overtimeMinutes || 0));
+      const existing = await sbRest(
+        cfg,
+        `employee_attendance?select=id&employee_id=eq.${encodeURIComponent(empId)}&work_date=eq.${encodeURIComponent(workDate)}&attendance_type=eq.${attendanceType}&limit=1`
+      ).catch(() => []);
+      if (existing?.[0]) {
+        const updated = await sbRest(cfg, `employee_attendance?id=eq.${encodeURIComponent(existing[0].id)}`, {
+          method: 'PATCH',
+          prefer: 'return=representation',
+          body: {
+            total_minutes: totalMinutes,
+            overtime_minutes: overtimeMinutes,
+            check_out_at: body.checkOut ? new Date().toISOString() : undefined,
+            notes: body.notes ? String(body.notes).trim() : undefined,
+          },
+        });
+        return res.status(200).json({ attendance: updated?.[0] || updated });
+      }
+      const inserted = await sbRest(cfg, 'employee_attendance', {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: {
+          employee_id: empId,
+          work_date: workDate,
+          attendance_type: attendanceType,
+          otp_verified: false,
+          total_minutes: totalMinutes,
+          overtime_minutes: overtimeMinutes,
+          notes: body.notes ? String(body.notes).trim() : null,
+        },
+      });
+      return res.status(201).json({ attendance: Array.isArray(inserted) ? inserted[0] : inserted });
+    }
+
+    if (action === 'bank-audit-request-otp' && req.method === 'POST') {
+      const empId = actor.employeeId;
+      if (!empId) return res.status(400).json({ error: 'Employee profile required' });
+      const bankOrClientName = String(body.bankOrClientName || '').trim();
+      if (!bankOrClientName) return res.status(400).json({ error: 'Bank / Audit Branch name required' });
+      const otp = String(crypto.randomInt(100000, 999999));
+      const otpHash = hashOtp(otp);
+      const expiresAtIso = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+      const inserted = await sbRest(cfg, 'otp_verifications', {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: {
+          purpose: 'bank_audit_checkin',
+          target_id: String(empId),
+          target_email: cfg.mailbox,
+          otp_hash: otpHash,
+          expires_at: expiresAtIso,
+          created_by: actor.userId,
+          payload: {
+            otp_code: otp,
+            employee_id: empId,
+            employee_name: actor.employeeName || actor.email,
+            task_name: `Bank Audit: ${bankOrClientName}`,
+            requested_minutes: 0,
+            bank_or_client_name: bankOrClientName,
+            notes: String(body.notes || '').trim(),
+          },
+        },
+      });
+      const ch = Array.isArray(inserted) ? inserted[0] : inserted;
+      await sendOtpEmail(cfg, cfg.mailbox, otp, bankOrClientName, `Bank Audit Check-In (${actor.employeeName || actor.email})`).catch(() => null);
+      await sbRest(cfg, 'admin_notifications', {
+        method: 'POST',
+        prefer: 'return=minimal',
+        body: {
+          kind: 'system',
+          title: `Bank Audit OTP: ${actor.employeeName || actor.email}`,
+          message: `OTP ${otp} for Bank Audit check-in at ${bankOrClientName}`,
+          event_date: new Date().toISOString().slice(0, 10),
+          priority: 1,
+          is_read: false,
+        },
+      }).catch(() => null);
+      return res.status(200).json({ ok: true, challengeId: ch.id, targetEmail: cfg.mailbox });
+    }
+
+    if (action === 'bank-audit-verify-otp' && req.method === 'POST') {
+      const empId = actor.employeeId;
+      if (!empId) return res.status(400).json({ error: 'Employee profile required' });
+      const { challengeId, otpCode, bankOrClientName, notes } = body;
+      const rows = await sbRest(cfg, `otp_verifications?select=*&id=eq.${encodeURIComponent(challengeId)}&limit=1`);
+      const ch = rows?.[0];
+      if (!ch || ch.purpose !== 'bank_audit_checkin' || ch.target_id !== String(empId)) {
+        return res.status(400).json({ error: 'Invalid Bank Audit OTP challenge' });
+      }
+      if (ch.consumed_at || new Date(ch.expires_at).getTime() < Date.now()) {
+        return res.status(400).json({ error: 'OTP expired or already used' });
+      }
+      if (!verifyOtp(String(otpCode || '').trim(), ch.otp_hash)) {
+        return res.status(400).json({ error: 'Incorrect 6-digit CA OTP' });
+      }
+      await sbRest(cfg, `otp_verifications?id=eq.${encodeURIComponent(ch.id)}`, {
+        method: 'PATCH',
+        body: { consumed_at: new Date().toISOString() },
+      });
+      const workDate = new Date().toISOString().slice(0, 10);
+      const inserted = await sbRest(cfg, 'employee_attendance', {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: {
+          employee_id: empId,
+          work_date: workDate,
+          attendance_type: 'BANK_AUDIT',
+          bank_or_client_name: String(bankOrClientName || ch.payload?.bank_or_client_name || 'Bank Audit').trim(),
+          otp_verified: true,
+          otp_id: ch.id,
+          notes: String(notes || ch.payload?.notes || '').trim() || null,
+        },
+      });
+      return res.status(200).json({ ok: true, attendance: Array.isArray(inserted) ? inserted[0] : inserted });
+    }
+
+    if (action === 'hr-save-employee-config' && req.method === 'POST') {
+      if (!actor.isAdmin) return res.status(403).json({ error: 'Only Admin can edit salary config' });
+      const employeeId = String(body.employeeId || '').trim();
+      if (!employeeId) return res.status(400).json({ error: 'employeeId required' });
+      const updated = await sbRest(cfg, `employees?id=eq.${encodeURIComponent(employeeId)}`, {
+        method: 'PATCH',
+        prefer: 'return=representation',
+        body: {
+          base_salary: Math.max(0, Number(body.baseSalary || 0)),
+          standard_daily_hours: Math.max(1, Number(body.standardDailyHours || 8)),
+          overtime_rate_per_hour: Math.max(0, Number(body.overtimeRatePerHour || 0)),
+        },
+      });
+      return res.status(200).json({ employee: Array.isArray(updated) ? updated[0] : updated });
+    }
+
+    if (action === 'hr-save-monthly-review' && req.method === 'POST') {
+      if (!actor.isAdmin) return res.status(403).json({ error: 'Only Admin can rate and publish salary slips' });
+      const employeeId = String(body.employeeId || '').trim();
+      const monthKey = String(body.monthKey || '').trim();
+      if (!employeeId || !/^\d{4}-\d{2}$/.test(monthKey)) {
+        return res.status(400).json({ error: 'Valid employeeId and monthKey (YYYY-MM) required' });
+      }
+      const baseSalary = Math.max(0, Number(body.baseSalary || 0));
+      const overtimePay = Math.max(0, Number(body.overtimePay || 0));
+      const incentiveAmount = Math.max(0, Number(body.incentiveAmount || 0));
+      const deductions = Math.max(0, Number(body.deductions || 0));
+      const netSalary = Math.max(0, baseSalary + overtimePay + incentiveAmount - deductions);
+      const slipStatus = body.slipStatus === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT';
+
+      const payload = {
+        employee_id: employeeId,
+        month_key: monthKey,
+        rating_stars: Math.min(5, Math.max(0, Number(body.ratingStars || 0))),
+        rating_remark: String(body.ratingRemark || '').trim() || null,
+        total_hours: Number(body.totalHours || 0),
+        overtime_hours: Number(body.overtimeHours || 0),
+        attendance_days: Number(body.attendanceDays || 0),
+        bank_audit_days: Number(body.bankAuditDays || 0),
+        tasks_completed: Number(body.tasksCompleted || 0),
+        avg_completion_minutes: Number(body.avgCompletionMinutes || 0),
+        base_salary: baseSalary,
+        overtime_pay: overtimePay,
+        incentive_amount: incentiveAmount,
+        deductions,
+        net_salary: netSalary,
+        slip_status: slipStatus,
+        rated_by: actor.userId,
+        published_at: slipStatus === 'PUBLISHED' ? new Date().toISOString() : null,
+        updated_at: new Date().toISOString(),
+      };
+
+      const existing = await sbRest(
+        cfg,
+        `employee_monthly_reviews?select=id&employee_id=eq.${encodeURIComponent(employeeId)}&month_key=eq.${encodeURIComponent(monthKey)}&limit=1`
+      ).catch(() => []);
+      if (existing?.[0]) {
+        const updated = await sbRest(cfg, `employee_monthly_reviews?id=eq.${encodeURIComponent(existing[0].id)}`, {
+          method: 'PATCH',
+          prefer: 'return=representation',
+          body: payload,
+        });
+        return res.status(200).json({ review: Array.isArray(updated) ? updated[0] : updated });
+      }
+      const inserted = await sbRest(cfg, 'employee_monthly_reviews', {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: payload,
+      });
+      return res.status(201).json({ review: Array.isArray(inserted) ? inserted[0] : inserted });
+    }
+
+    if (action === 'sync-upcoming-due-alerts' && req.method === 'POST') {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const todayMs = new Date(`${todayIso}T00:00:00Z`).getTime();
+      const [tasks, masters, clients, existingNotifs] = await Promise.all([
+        sbRest(cfg, 'client_tasks?select=id,client_id,task_master_id,due_date,status&status=neq.Completed'),
+        sbRest(cfg, 'tasks_master?select=id,name'),
+        sbRest(cfg, 'clients?select=id,name'),
+        sbRest(cfg, `admin_notifications?select=id,title,event_date&kind=eq.task_due&event_date=eq.${todayIso}`).catch(() => []),
+      ]);
+      const mMap = new Map((masters || []).map((m) => [m.id, m.name]));
+      const cMap = new Map((clients || []).map((c) => [c.id, c.name]));
+      const existingTitles = new Set((existingNotifs || []).map((n) => n.title));
+      let created = 0;
+
+      for (const t of tasks || []) {
+        if (!t.due_date) continue;
+        const daysLeft = Math.round((new Date(`${String(t.due_date).slice(0, 10)}T00:00:00Z`).getTime() - todayMs) / 86400000);
+        if (daysLeft > 7) continue;
+        const cName = cMap.get(t.client_id) || 'Client';
+        const tName = mMap.get(t.task_master_id) || 'Task';
+        const title = `${daysLeft < 0 ? 'OVERDUE' : daysLeft === 0 ? 'DUE TODAY' : `Due in ${daysLeft}d`}: ${tName} — ${cName}`;
+        if (existingTitles.has(title)) continue;
+        await sbRest(cfg, 'admin_notifications', {
+          method: 'POST',
+          prefer: 'return=minimal',
+          body: {
+            kind: 'task_due',
+            title,
+            message: `Due date: ${t.due_date} (${t.status})`,
+            client_id: t.client_id,
+            client_name: cName,
+            event_date: String(t.due_date).slice(0, 10),
+            priority: daysLeft <= 1 ? 1 : 2,
+            is_read: false,
+          },
+        }).catch(() => null);
+        created += 1;
+      }
+      return res.status(200).json({ ok: true, created });
     }
 
     if (action === 'sop' && req.method === 'PATCH') {

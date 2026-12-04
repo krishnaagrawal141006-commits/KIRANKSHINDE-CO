@@ -165,10 +165,12 @@
       document.getElementById('avatar').textContent = name.charAt(0).toUpperCase();
 
       this.renderOverview();
+      this.renderAttendanceBox();
       this.renderWork();
       this.renderPlaybooks();
       this.renderAlerts();
       this.renderClients();
+      this.renderSalary();
       this.renderTraining();
     },
 
@@ -957,6 +959,130 @@
           </article>
         `
         )
+        .join('');
+    },
+
+    renderAttendanceBox() {
+      const box = document.getElementById('empAttendanceBody');
+      if (!box || !this.state) return;
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const logs = (this.state.attendanceLogs || []).filter((a) => a.work_date === todayIso);
+      const officeLog = logs.find((a) => a.attendance_type === 'OFFICE');
+      const bankAuditLog = logs.find((a) => a.attendance_type === 'BANK_AUDIT');
+      const challengeId = this._bankAuditChallengeId || '';
+
+      box.innerHTML = `
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:14px;">
+          <div style="padding:14px; border:1px solid #e2e8f0; border-radius:12px; background:#f8fafc;">
+            <strong style="color:#0f172a;">Office Attendance &amp; Overtime (${todayIso})</strong>
+            <div style="font-size:0.82rem; color:#475569; margin:6px 0 10px;">
+              Status: ${officeLog ? `<span style="color:#059669; font-weight:700;">Present (Office)</span> • OT: ${officeLog.overtime_minutes || 0} mins` : '<span style="color:#d97706; font-weight:700;">Not checked in today</span>'}
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <button type="button" class="primary" onclick="EmpPortal.officeCheckIn()">
+                <i class="fa-solid fa-user-check"></i> ${officeLog ? 'Update Office / OT' : 'Mark Office Present'}
+              </button>
+              <input type="number" id="empOvertimeMins" class="emp-input" style="width:120px;" min="0" value="${officeLog?.overtime_minutes || 0}" placeholder="OT mins">
+            </div>
+          </div>
+
+          <div style="padding:14px; border:1px solid #bfdbfe; border-radius:12px; background:#eff6ff;">
+            <strong style="color:#1e3a8a;"><i class="fa-solid fa-building-columns"></i> Bank Audit Field Check-In (CA OTP)</strong>
+            <div style="font-size:0.82rem; color:#1e40af; margin:6px 0 10px;">
+              ${bankAuditLog ? `Verified Present at <strong>${esc(bankAuditLog.bank_or_client_name)}</strong>` : 'Going for Bank Audit? Request CA OTP to mark present.'}
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <input type="text" id="empBankAuditName" class="emp-input" style="flex:1; min-width:150px;" placeholder="Bank / Branch Name (e.g. SBI Boisar)" value="${esc(this._bankAuditName || '')}">
+              <button type="button" class="ghost" style="border-color:#2563eb; color:#1d4ed8;" onclick="EmpPortal.requestBankAuditOtp()">
+                Request CA OTP
+              </button>
+            </div>
+            ${
+              challengeId
+                ? `<div style="display:flex; gap:8px; margin-top:8px; align-items:center;">
+                    <input type="text" id="empBankAuditOtpInput" class="emp-input" style="width:130px; letter-spacing:3px; font-weight:700;" maxlength="6" placeholder="6-digit OTP">
+                    <button type="button" class="primary" style="background:#059669;" onclick="EmpPortal.verifyBankAuditOtp()">Verify &amp; Mark Present</button>
+                  </div>`
+                : ''
+            }
+          </div>
+        </div>
+      `;
+    },
+
+    async officeCheckIn() {
+      try {
+        const ot = Math.max(0, Number(document.getElementById('empOvertimeMins')?.value || 0));
+        await this.api('attendance-checkin', 'POST', { attendanceType: 'OFFICE', overtimeMinutes: ot });
+        await this.refresh();
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    async requestBankAuditOtp() {
+      const bankName = document.getElementById('empBankAuditName')?.value?.trim();
+      if (!bankName) return alert('Please enter Bank / Audit Branch name first.');
+      try {
+        const res = await this.api('bank-audit-request-otp', 'POST', { bankOrClientName: bankName });
+        this._bankAuditChallengeId = res.challengeId;
+        this._bankAuditName = bankName;
+        alert('Bank Audit OTP sent to CA Admin Panel & Email. Enter OTP to mark present.');
+        this.renderAttendanceBox();
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    async verifyBankAuditOtp() {
+      const otpCode = document.getElementById('empBankAuditOtpInput')?.value?.trim();
+      if (!this._bankAuditChallengeId || !otpCode) return alert('Enter 6-digit CA OTP.');
+      try {
+        await this.api('bank-audit-verify-otp', 'POST', {
+          challengeId: this._bankAuditChallengeId,
+          otpCode,
+          bankOrClientName: this._bankAuditName,
+        });
+        this._bankAuditChallengeId = '';
+        alert('Bank Audit attendance marked Present!');
+        await this.refresh();
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    renderSalary() {
+      const root = document.getElementById('empSalaryRoot');
+      if (!root || !this.state) return;
+      const slips = this.state.monthlyReviews || [];
+      if (!slips.length) {
+        root.innerHTML = '<p class="empty">No published salary slips yet. Once CA Admin publishes your monthly slip, it will appear here.</p>';
+        return;
+      }
+      root.innerHTML = slips
+        .map((s) => {
+          const stars = '★'.repeat(Number(s.rating_stars || 0)) + '☆'.repeat(5 - Number(s.rating_stars || 0));
+          return `
+            <article class="panel" style="border:1px solid #cbd5e1; margin-bottom:14px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; border-bottom:1px solid #e2e8f0; padding-bottom:10px;">
+                <div>
+                  <strong style="font-size:1.05rem; color:#0f172a;">Salary Slip — ${esc(s.month_key)}</strong>
+                  <div style="font-size:0.82rem; color:#d97706; font-weight:700;">CA Rating: ${stars} (${s.rating_stars}/5)${s.rating_remark ? ` • "${esc(s.rating_remark)}"` : ''}</div>
+                </div>
+                <button type="button" class="ghost" onclick="window.print()"><i class="fa-solid fa-print"></i> Print / Save PDF</button>
+              </div>
+              <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-top:12px; font-size:0.86rem;">
+                <div><span style="color:#64748b;">Attendance</span><br><strong>${s.attendance_days}d (Audit: ${s.bank_audit_days}d)</strong></div>
+                <div><span style="color:#64748b;">Hours / OT</span><br><strong>${s.total_hours}h (OT: ${s.overtime_hours}h)</strong></div>
+                <div><span style="color:#64748b;">Base Salary</span><br><strong>₹ ${Number(s.base_salary || 0).toLocaleString('en-IN')}</strong></div>
+                <div><span style="color:#64748b;">Overtime Pay</span><br><strong>₹ ${Number(s.overtime_pay || 0).toLocaleString('en-IN')}</strong></div>
+                <div><span style="color:#64748b;">Incentive</span><br><strong style="color:#059669;">+ ₹ ${Number(s.incentive_amount || 0).toLocaleString('en-IN')}</strong></div>
+                <div><span style="color:#64748b;">Deductions</span><br><strong style="color:#dc2626;">- ₹ ${Number(s.deductions || 0).toLocaleString('en-IN')}</strong></div>
+                <div><span style="color:#64748b;">Net Payable</span><br><strong style="font-size:1.05rem; color:#0f172a;">₹ ${Number(s.net_salary || 0).toLocaleString('en-IN')}</strong></div>
+              </div>
+            </article>
+          `;
+        })
         .join('');
     },
   };

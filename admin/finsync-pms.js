@@ -433,6 +433,7 @@
       this.renderBoard();
       this.renderBilling();
       this.renderTeam();
+      this.renderHrPanel();
       this.renderVault();
       this.renderSettings();
       if (this.drawer.open) this.renderDrawerOverlay();
@@ -454,7 +455,15 @@
       const employees = this.state.employees || [];
       const q = this.board.search.trim().toLowerCase();
 
-      const filtered = allTasks.filter((t) => {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const sortByDueUrgency = (a, b) => {
+        const da = a.due_date ? String(a.due_date).slice(0, 10) : '9999-12-31';
+        const db = b.due_date ? String(b.due_date).slice(0, 10) : '9999-12-31';
+        if (da !== db) return da.localeCompare(db);
+        return String(b.created_at || '').localeCompare(String(a.created_at || ''));
+      };
+
+      const filteredAll = allTasks.filter((t) => {
         if (!this.board.includeBilled && t.billing_status === 'billed') return false;
         if (this.board.dept !== 'all' && t.department_name !== this.board.dept) return false;
         if (
@@ -471,6 +480,10 @@
         }
         return true;
       });
+
+      const completedTasks = filteredAll.filter((t) => t.status === 'Completed').sort(sortByDueUrgency);
+      const activeTasks = filteredAll.filter((t) => t.status !== 'Completed').sort(sortByDueUrgency);
+      const filtered = this.board.viewMode === 'completed' ? completedTasks : activeTasks;
 
       const isAdminActor = this.state.actor?.isAdmin !== false;
 
@@ -490,6 +503,9 @@
                   </button>`
                 : ''
             }
+            <button type="button" class="btn-admin btn-admin-outline" onclick="FinSyncPMS.syncUpcomingAlerts()">
+              <i class="fa-solid fa-bell"></i> Sync Upcoming Alerts (${(this.state.upcomingDueAlerts || []).length})
+            </button>
             <button type="button" class="btn-admin btn-admin-outline" onclick="FinSyncPMS.runRecurring()">
               <i class="fa-solid fa-rotate"></i> Run Recurring Engine
             </button>
@@ -514,12 +530,12 @@
                       return `
                         <div style="background:#ffffff; border:1px solid #fde68a; border-radius:8px; padding:10px 12px; display:flex; justify-content:space-between; align-items:center; gap:10px;">
                           <div>
-                            <strong style="font-size:0.82rem; color:#0f172a;">${esc(p.employeeName || 'Employee')}</strong>
-                            <div style="font-size:0.74rem; color:#475569;">${esc(p.clientName || '')} — ${esc(p.taskName || 'Task')}</div>
-                            <div style="font-size:0.72rem; color:#b45309; font-weight:700;">Requested: ${Number(p.requestedMinutes || 0)} mins • Exp: ${esc(expTime)}</div>
+                            <strong style="font-size:0.82rem; color:#0f172a;">${esc(p.employeeName || p.employee_name || 'Employee')}</strong>
+                            <div style="font-size:0.74rem; color:#475569;">${esc(p.clientName || p.bank_or_client_name || '')} — ${esc(p.taskName || p.task_name || 'Task')}</div>
+                            <div style="font-size:0.72rem; color:#b45309; font-weight:700;">${o.purpose === 'bank_audit_checkin' ? 'Bank Audit Check-In' : `Requested: ${Number(p.requestedMinutes || 0)} mins`} • Exp: ${esc(expTime)}</div>
                           </div>
                           <div style="text-align:right;">
-                            <span style="display:inline-block; font-family:monospace; font-size:1.15rem; font-weight:800; letter-spacing:2px; background:#0f172a; color:#fbbf24; padding:4px 10px; border-radius:6px;">${esc(p.activeOtp || '------')}</span>
+                            <span style="display:inline-block; font-family:monospace; font-size:1.15rem; font-weight:800; letter-spacing:2px; background:#0f172a; color:#fbbf24; padding:4px 10px; border-radius:6px;">${esc(p.activeOtp || p.otp_code || '------')}</span>
                           </div>
                         </div>
                       `;
@@ -547,9 +563,10 @@
           <label style="font-size:0.78rem; font-weight:600; display:flex; align-items:center; gap:5px; cursor:pointer;">
             <input type="checkbox" ${this.board.includeBilled ? 'checked' : ''} onchange="FinSyncPMS.setFilter('includeBilled', this.checked)"> Include Billed History
           </label>
-          <div style="margin-left:auto; display:flex; gap:6px;">
-            <button type="button" class="pms-tab-pill ${this.board.viewMode === 'kanban' ? 'active' : ''}" onclick="FinSyncPMS.setFilter('viewMode', 'kanban')">Kanban (9)</button>
-            <button type="button" class="pms-tab-pill ${this.board.viewMode === 'table' ? 'active' : ''}" onclick="FinSyncPMS.setFilter('viewMode', 'table')">Table</button>
+          <div style="margin-left:auto; display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="pms-tab-pill ${this.board.viewMode === 'kanban' ? 'active' : ''}" onclick="FinSyncPMS.setFilter('viewMode', 'kanban')">Active Kanban (${activeTasks.length})</button>
+            <button type="button" class="pms-tab-pill ${this.board.viewMode === 'table' ? 'active' : ''}" onclick="FinSyncPMS.setFilter('viewMode', 'table')">Active Table (${activeTasks.length})</button>
+            <button type="button" class="pms-tab-pill ${this.board.viewMode === 'completed' ? 'active' : ''}" style="${this.board.viewMode === 'completed' ? 'background:#059669; color:#fff;' : ''}" onclick="FinSyncPMS.setFilter('viewMode', 'completed')">Completed Tasks (${completedTasks.length})</button>
           </div>
         </div>
       `;
@@ -2081,6 +2098,226 @@
       if (!window.confirm('Remove this training video?')) return;
       try {
         await this.api('training-video-delete', 'POST', { id });
+        await this.ensureLoaded(true);
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    async syncUpcomingAlerts() {
+      try {
+        const res = await this.api('sync-upcoming-due-alerts', 'POST', {});
+        alert(`Synced upcoming due alerts (${res.created || 0} new notifications created for Staff & Admin).`);
+        await this.ensureLoaded(true);
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    renderHrPanel() {
+      const root = document.getElementById('pmsHrRoot');
+      if (!root || !this.state) return;
+      const monthKey = this.hrMonth || new Date().toISOString().slice(0, 7);
+      const employees = (this.state.employees || []).filter((e) => e.is_active);
+      const tasks = this.state.clientTasks || [];
+      const logsByTask = this.state.logsByTaskId || {};
+      const allLogs = Object.values(logsByTask).flat();
+      const attendance = this.state.attendanceLogs || [];
+      const reviews = this.state.monthlyReviews || [];
+
+      const rows = employees.map((emp) => {
+        const empMonthLogs = allLogs.filter((l) => l.user_id === emp.id && String(l.created_at || '').startsWith(monthKey));
+        const taskMinutes = empMonthLogs.reduce((s, l) => s + Number(l.time_spent_minutes || 0), 0);
+        const empMonthAtt = attendance.filter((a) => a.employee_id === emp.id && String(a.work_date || '').startsWith(monthKey));
+        const attDays = new Set(empMonthAtt.map((a) => a.work_date)).size;
+        const bankAuditDays = empMonthAtt.filter((a) => a.attendance_type === 'BANK_AUDIT').length;
+        const otMins = empMonthAtt.reduce((s, a) => s + Number(a.overtime_minutes || 0), 0);
+        const otHours = Number((otMins / 60).toFixed(2));
+        const totalHours = Number(((taskMinutes + otMins) / 60).toFixed(2));
+
+        const completedTasks = tasks.filter(
+          (t) => t.assignee_id === emp.id && t.status === 'Completed' && String(t.completed_at || t.updated_at || '').startsWith(monthKey)
+        );
+        const avgCompletionMins = completedTasks.length
+          ? Math.round(completedTasks.reduce((s, t) => s + Number(t.time_spent_minutes || 0), 0) / completedTasks.length)
+          : 0;
+
+        const saved = reviews.find((r) => r.employee_id === emp.id && r.month_key === monthKey) || {};
+        const stars = Number(saved.rating_stars || 0);
+        const baseSalary = Number(saved.base_salary ?? emp.base_salary ?? 0);
+        const otRate = Number(emp.overtime_rate_per_hour || 0);
+        const overtimePay = Number(saved.overtime_pay ?? Math.round(otHours * otRate));
+        const incentive = Number(saved.incentive_amount ?? 0);
+        const deductions = Number(saved.deductions ?? 0);
+        const netSalary = Math.max(0, baseSalary + overtimePay + incentive - deductions);
+
+        return {
+          emp,
+          totalHours,
+          otHours,
+          attDays,
+          bankAuditDays,
+          completedCount: completedTasks.length,
+          avgCompletionMins,
+          saved,
+          stars,
+          baseSalary,
+          otRate,
+          overtimePay,
+          incentive,
+          deductions,
+          netSalary,
+        };
+      });
+
+      root.innerHTML = `
+        <div class="pms-toolbar">
+          <div>
+            <h2 style="margin:0; font-size:1.18rem;">Employee HR, Monthly Report, 5-Star Rating &amp; Salary Slips</h2>
+            <p style="margin:3px 0 0; font-size:0.78rem; color:#64748b;">
+              CA Admin-only panel: Track monthly hours, Bank Audit days, overtime, rate 1–5 stars, and publish employee Salary Slips.
+            </p>
+          </div>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <label style="font-size:0.8rem; font-weight:700;">Month:</label>
+            <input type="month" class="form-input-admin" style="width:auto;" value="${esc(monthKey)}" onchange="FinSyncPMS.setHrMonth(this.value)">
+          </div>
+        </div>
+
+        <div class="pms-table-wrap">
+          <table class="pms-table">
+            <thead>
+              <tr>
+                <th>Employee</th>
+                <th>Monthly Performance (${esc(monthKey)})</th>
+                <th>CA 5-Star Rating</th>
+                <th>Salary &amp; Incentive Breakdown (₹)</th>
+                <th>Publish</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows
+                .map((r) => {
+                  const id = esc(r.emp.id);
+                  const starHtml = [1, 2, 3, 4, 5]
+                    .map(
+                      (n) =>
+                        `<button type="button" onclick="FinSyncPMS.setHrStar('${id}', ${n})" style="background:none; border:none; cursor:pointer; font-size:1.15rem; padding:0 1px; color:${n <= r.stars ? '#f59e0b' : '#cbd5e1'};">★</button>`
+                    )
+                    .join('');
+                  return `
+                    <tr>
+                      <td>
+                        <strong>${esc(r.emp.name)}</strong>
+                        <div style="font-size:0.72rem; color:#64748b;">${esc(r.emp.designation || r.emp.role)}</div>
+                        <div style="margin-top:6px; font-size:0.72rem;">
+                          Base: ₹<input type="number" id="hr_cfg_base_${id}" value="${r.baseSalary}" style="width:76px; padding:2px 4px; border:1px solid #cbd5e1; border-radius:4px;">
+                          OT/h: ₹<input type="number" id="hr_cfg_ot_${id}" value="${r.otRate}" style="width:58px; padding:2px 4px; border:1px solid #cbd5e1; border-radius:4px;">
+                          <button type="button" class="btn-admin btn-admin-outline" style="padding:2px 6px; font-size:0.68rem;" onclick="FinSyncPMS.saveHrConfig('${id}')">Save Rate</button>
+                        </div>
+                      </td>
+                      <td style="font-size:0.78rem; line-height:1.45;">
+                        <div><strong>${r.totalHours}h</strong> total • <strong style="color:#2563eb;">${r.otHours}h OT</strong></div>
+                        <div>Attendance: <strong>${r.attDays}d</strong> (Bank Audit: <strong>${r.bankAuditDays}d</strong>)</div>
+                        <div>Completed: <strong>${r.completedCount}</strong> tasks (Avg: ${r.avgCompletionMins}m)</div>
+                      </td>
+                      <td>
+                        <div id="hr_stars_wrap_${id}" data-stars="${r.stars}">${starHtml}</div>
+                        <input type="text" id="hr_remark_${id}" class="form-input-admin" style="margin-top:6px; font-size:0.74rem; padding:4px 8px;" value="${esc(r.saved.rating_remark || '')}" placeholder="CA Rating Remark...">
+                      </td>
+                      <td style="font-size:0.76rem;">
+                        <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px;">
+                          <label>OT Pay: <input type="number" id="hr_otpay_${id}" value="${r.overtimePay}" oninput="FinSyncPMS.recalcHrRow('${id}')" style="width:70px; padding:2px 4px; border:1px solid #cbd5e1; border-radius:4px;"></label>
+                          <label>Incentive: <input type="number" id="hr_inc_${id}" value="${r.incentive}" oninput="FinSyncPMS.recalcHrRow('${id}')" style="width:70px; padding:2px 4px; border:1px solid #cbd5e1; border-radius:4px;"></label>
+                          <label>Deduct: <input type="number" id="hr_ded_${id}" value="${r.deductions}" oninput="FinSyncPMS.recalcHrRow('${id}')" style="width:70px; padding:2px 4px; border:1px solid #cbd5e1; border-radius:4px;"></label>
+                          <div>Net: <strong id="hr_net_${id}" style="color:#059669;">₹ ${r.netSalary.toLocaleString('en-IN')}</strong></div>
+                        </div>
+                        <input type="hidden" id="hr_meta_${id}" value='${JSON.stringify({
+                          totalHours: r.totalHours,
+                          otHours: r.otHours,
+                          attDays: r.attDays,
+                          bankAuditDays: r.bankAuditDays,
+                          completedCount: r.completedCount,
+                          avgCompletionMins: r.avgCompletionMins,
+                        })}'>
+                      </td>
+                      <td>
+                        <div style="display:flex; flex-direction:column; gap:5px;">
+                          <span class="pms-badge ${r.saved.slip_status === 'PUBLISHED' ? 'pms-badge-paid' : ''}">${esc(r.saved.slip_status || 'DRAFT')}</span>
+                          <button type="button" class="btn-admin btn-admin-outline" style="padding:3px 8px; font-size:0.72rem;" onclick="FinSyncPMS.saveHrPayroll('${id}', 'DRAFT')">Save Draft</button>
+                          <button type="button" class="btn-admin btn-admin-primary" style="padding:3px 8px; font-size:0.72rem; background:#059669;" onclick="FinSyncPMS.saveHrPayroll('${id}', 'PUBLISHED')">Publish Slip</button>
+                        </div>
+                      </td>
+                    </tr>
+                  `;
+                })
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    },
+
+    setHrMonth(monthKey) {
+      this.hrMonth = monthKey;
+      this.renderHrPanel();
+    },
+
+    setHrStar(empId, stars) {
+      const wrap = document.getElementById(`hr_stars_wrap_${empId}`);
+      if (!wrap) return;
+      wrap.setAttribute('data-stars', String(stars));
+      [...wrap.querySelectorAll('button')].forEach((btn, idx) => {
+        btn.style.color = idx + 1 <= stars ? '#f59e0b' : '#cbd5e1';
+      });
+    },
+
+    recalcHrRow(empId) {
+      const base = Number(document.getElementById(`hr_cfg_base_${empId}`)?.value || 0);
+      const ot = Number(document.getElementById(`hr_otpay_${empId}`)?.value || 0);
+      const inc = Number(document.getElementById(`hr_inc_${empId}`)?.value || 0);
+      const ded = Number(document.getElementById(`hr_ded_${empId}`)?.value || 0);
+      const net = Math.max(0, base + ot + inc - ded);
+      const el = document.getElementById(`hr_net_${empId}`);
+      if (el) el.textContent = `₹ ${net.toLocaleString('en-IN')}`;
+    },
+
+    async saveHrConfig(empId) {
+      try {
+        await this.api('hr-save-employee-config', 'POST', {
+          employeeId: empId,
+          baseSalary: Number(document.getElementById(`hr_cfg_base_${empId}`)?.value || 0),
+          overtimeRatePerHour: Number(document.getElementById(`hr_cfg_ot_${empId}`)?.value || 0),
+        });
+        await this.ensureLoaded(true);
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    async saveHrPayroll(empId, slipStatus) {
+      try {
+        const monthKey = this.hrMonth || new Date().toISOString().slice(0, 7);
+        const stars = Number(document.getElementById(`hr_stars_wrap_${empId}`)?.getAttribute('data-stars') || 0);
+        const meta = JSON.parse(document.getElementById(`hr_meta_${empId}`)?.value || '{}');
+        await this.api('hr-save-monthly-review', 'POST', {
+          employeeId: empId,
+          monthKey,
+          ratingStars: stars,
+          ratingRemark: document.getElementById(`hr_remark_${empId}`)?.value || '',
+          totalHours: meta.totalHours || 0,
+          overtimeHours: meta.otHours || 0,
+          attendanceDays: meta.attDays || 0,
+          bankAuditDays: meta.bankAuditDays || 0,
+          tasksCompleted: meta.completedCount || 0,
+          avgCompletionMinutes: meta.avgCompletionMins || 0,
+          baseSalary: Number(document.getElementById(`hr_cfg_base_${empId}`)?.value || 0),
+          overtimePay: Number(document.getElementById(`hr_otpay_${empId}`)?.value || 0),
+          incentiveAmount: Number(document.getElementById(`hr_inc_${empId}`)?.value || 0),
+          deductions: Number(document.getElementById(`hr_ded_${empId}`)?.value || 0),
+          slipStatus,
+        });
+        alert(slipStatus === 'PUBLISHED' ? 'Salary Slip published to Employee Portal!' : 'Monthly HR draft saved!');
         await this.ensureLoaded(true);
       } catch (err) {
         alert(err.message);

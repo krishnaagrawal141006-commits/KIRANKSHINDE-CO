@@ -5,6 +5,7 @@
 
 const http = require('http');
 const https = require('https');
+const os = require('os');
 const EventEmitter = require('events');
 const ClientVaultManager = require('./client-vault');
 const NaraRouterAI = require('./ai-router');
@@ -12,10 +13,15 @@ const NaraRouterAI = require('./ai-router');
 class TallySyncEngine extends EventEmitter {
   constructor(config = {}) {
     super();
+    const rdpUser = process.env.USERNAME || process.env.USER || 'office';
     this.config = {
       siteUrl: "https://kirankshinde-co.vercel.app",
       bridgeToken: "ks_tally_secret_2026",
       tallyUrl: "http://127.0.0.1:9000",
+      connectorId: `${os.hostname()}-${rdpUser}`.toLowerCase().replace(/[^a-z0-9_-]/g, '_'),
+      connectorName: `${rdpUser} (${os.hostname()})`,
+      lockedCompany: "",
+      profiles: [],
       pollIntervalSeconds: 4,
       ...config
     };
@@ -93,8 +99,15 @@ class TallySyncEngine extends EventEmitter {
     });
   }
 
-  // 1. Check Tally status & get company
-  async getTallyActiveCompany() {
+  getStaticCompanyVarXml(companyOverride = '') {
+    const target = String(companyOverride || this.config.lockedCompany || '').trim();
+    if (!target) return '';
+    return `<STATICVARIABLES><SVCURRENTCOMPANY>${this.xmlEscape(target)}</SVCURRENTCOMPANY></STATICVARIABLES>`;
+  }
+
+  // 1. Check Tally status & get open companies
+  async getTallyActiveCompany(overrideUrl = '') {
+    const targetUrl = overrideUrl || this.config.tallyUrl;
     const testXml = `<ENVELOPE>
       <HEADER><TALLYREQUEST>Export Data</TALLYREQUEST></HEADER>
       <BODY>
@@ -108,7 +121,7 @@ class TallySyncEngine extends EventEmitter {
     </ENVELOPE>`;
 
     try {
-      const res = await this.request(this.config.tallyUrl, {
+      const res = await this.request(targetUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'text/xml; charset=utf-8',
@@ -117,9 +130,16 @@ class TallySyncEngine extends EventEmitter {
       }, testXml);
 
       if (res.statusCode === 200 && res.body) {
-        const match = res.body.match(/<COMPANYNAME>(.*?)<\/COMPANYNAME>/i) ||
-                      res.body.match(/<NAME>(.*?)<\/NAME>/i);
-        const company = match ? match[1].trim() : 'Company Active';
+        const companies = [];
+        const nameRegex = /<(?:COMPANYNAME|NAME)>(.*?)<\/(?:COMPANYNAME|NAME)>/gi;
+        let m;
+        while ((m = nameRegex.exec(res.body)) !== null) {
+          const c = m[1].trim();
+          if (c && !companies.includes(c)) companies.push(c);
+        }
+        const company = (this.config.lockedCompany && companies.includes(this.config.lockedCompany))
+          ? this.config.lockedCompany
+          : (companies[0] || 'Company Active');
 
         const startMatch = res.body.match(/<STARTINGFROM>(.*?)<\/STARTINGFROM>/i);
         const endMatch = res.body.match(/<ENDINGAT>(.*?)<\/ENDINGAT>/i);
@@ -146,7 +166,9 @@ class TallySyncEngine extends EventEmitter {
 
         return {
           online: true,
+          url: targetUrl,
           company,
+          companies,
           version: 'TallyPrime',
           startingFrom,
           endingAt,
@@ -154,9 +176,34 @@ class TallySyncEngine extends EventEmitter {
           endingYear
         };
       }
-      return { online: false, company: null, error: `HTTP ${res.statusCode}` };
+      return { online: false, url: targetUrl, company: null, companies: [], error: `HTTP ${res.statusCode}` };
     } catch (err) {
-      return { online: false, company: null, error: err.message };
+      return { online: false, url: targetUrl, company: null, companies: [], error: err.message };
+    }
+  }
+
+  async scanTallyInstances(startPort = 9000, endPort = 9020) {
+    const checks = [];
+    for (let port = startPort; port <= endPort; port++) {
+      const url = `http://127.0.0.1:${port}`;
+      checks.push(
+        this.getTallyActiveCompany(url)
+          .then((info) => (info.online ? { port, url, company: info.company, companies: info.companies || [] } : null))
+          .catch(() => null)
+      );
+    }
+    const results = await Promise.all(checks);
+    return results.filter(Boolean);
+  }
+
+  verifyCompanyLockOrThrow(companyInfo, explicitTargetCompany = '') {
+    const lock = String(explicitTargetCompany || this.config.lockedCompany || '').trim();
+    if (!lock) return;
+    const openCompanies = Array.isArray(companyInfo?.companies) ? companyInfo.companies : [];
+    const matched = openCompanies.some((c) => c.toLowerCase() === lock.toLowerCase()) ||
+      String(companyInfo?.company || '').toLowerCase() === lock.toLowerCase();
+    if (!matched) {
+      throw new Error(`Company Lock Mismatch: "${lock}" is NOT open on ${this.config.tallyUrl}. Push blocked to prevent wrong-client entry.`);
     }
   }
 
@@ -214,7 +261,7 @@ class TallySyncEngine extends EventEmitter {
     <HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER>
     <BODY>
       <IMPORTDATA>
-        <REQUESTDESC><REPORTNAME>All Masters</REPORTNAME></REQUESTDESC>
+        <REQUESTDESC><REPORTNAME>All Masters</REPORTNAME>${this.getStaticCompanyVarXml()}</REQUESTDESC>
         <REQUESTDATA>
           <TALLYMESSAGE xmlns:UDF="TallyUDF">
             <LEDGER NAME="${party}" ACTION="Create">
@@ -441,7 +488,7 @@ class TallySyncEngine extends EventEmitter {
     <HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER>
     <BODY>
       <IMPORTDATA>
-        <REQUESTDESC><REPORTNAME>Vouchers</REPORTNAME></REQUESTDESC>
+        <REQUESTDESC><REPORTNAME>Vouchers</REPORTNAME>${this.getStaticCompanyVarXml(item?.target_company || '')}</REQUESTDESC>
         <REQUESTDATA>
           <TALLYMESSAGE xmlns:UDF="TallyUDF">
             <VOUCHER VCHTYPE="${vchType}" ACTION="Create" OBJVIEW="Accounting Voucher View">
@@ -514,6 +561,11 @@ class TallySyncEngine extends EventEmitter {
 
   // 6. Inject Voucher into Tally with Auto-Masters and Safe Retry
   async injectVoucherIntoTally(item, companyInfo) {
+    try {
+      this.verifyCompanyLockOrThrow(companyInfo, item?.target_company || '');
+    } catch (lockErr) {
+      return { success: false, error: lockErr.message };
+    }
     const aiClass = await this.aiRouter.classifyQueueTransactionSmart(item);
     item._aiClass = aiClass;
     if (!item.voucher_type || item.voucher_type === 'Sales') {
@@ -589,7 +641,10 @@ class TallySyncEngine extends EventEmitter {
           'x-bridge-token': this.config.bridgeToken
         }
       }, JSON.stringify({
-        connectorName: 'Kiran Shinde PC Connector (Desktop GUI)',
+        connectorId: this.config.connectorId,
+        connectorName: this.config.connectorName || 'Kiran Shinde PC Connector (Desktop GUI)',
+        tallyUrl: this.config.tallyUrl,
+        lockedCompany: this.config.lockedCompany || '',
         tallyOnline: tallyStatus.online,
         companyName: tallyStatus.company || 'Tally Not Running',
         tallyVersion: tallyStatus.version || 'TallyPrime'
@@ -605,7 +660,12 @@ class TallySyncEngine extends EventEmitter {
     if (this.isPaused) return;
 
     try {
-      const qUrl = `${this.config.siteUrl}/api/tally/queue?status=pending`;
+      const qParams = new URLSearchParams({
+        status: 'pending',
+        connectorId: this.config.connectorId || '',
+        company: this.config.lockedCompany || ''
+      });
+      const qUrl = `${this.config.siteUrl}/api/tally/queue?${qParams.toString()}`;
       const res = await this.request(qUrl, {
         method: 'GET',
         headers: {
@@ -1007,7 +1067,7 @@ class TallySyncEngine extends EventEmitter {
       <HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER>
       <BODY>
         <IMPORTDATA>
-          <REQUESTDESC><REPORTNAME>Vouchers</REPORTNAME></REQUESTDESC>
+          <REQUESTDESC><REPORTNAME>Vouchers</REPORTNAME>${this.getStaticCompanyVarXml()}</REQUESTDESC>
           <REQUESTDATA>
             <TALLYMESSAGE xmlns:UDF="TallyUDF">
               <VOUCHER VCHTYPE="${vchType}" ACTION="Create" OBJVIEW="Accounting Voucher View">
@@ -1096,6 +1156,7 @@ class TallySyncEngine extends EventEmitter {
         error: `TallyPrime is not online on ${this.config.tallyUrl}. Please ensure Tally is open and company is loaded.`
       };
     }
+    this.verifyCompanyLockOrThrow(companyInfo);
 
     this.log('info', `🚀 Starting Suvit-Style Auto-Posting of ${transactions.length} transactions to Tally (${companyInfo.company})...`);
 

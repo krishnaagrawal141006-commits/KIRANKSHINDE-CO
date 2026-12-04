@@ -40,21 +40,22 @@ module.exports = async function handler(req, res) {
       }
 
       const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+      const connId = String(body.connectorId || 'primary_pc').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'primary_pc';
       const heartbeatRow = {
-        id: 'primary_pc',
-        connector_name: body.connectorName || 'Office Main PC',
+        id: connId,
+        connector_name: `${body.connectorName || 'Office Main PC'}${body.lockedCompany ? ` [${body.lockedCompany}]` : ''}`,
         tally_online: Boolean(body.tallyOnline),
-        company_name: body.companyName || 'Not Opened',
+        company_name: body.lockedCompany || body.companyName || 'Not Opened',
         tally_version: body.tallyVersion || 'TallyPrime',
         last_heartbeat: new Date().toISOString(),
-        ip_info: req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'local'
+        ip_info: body.tallyUrl || req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'local'
       };
 
       try {
         if (!url || !key) return res.status(200).json({ ok: true, memoryOnly: true });
 
         // First try PATCH to update existing record
-        const patchRes = await fetch(`${url}/rest/v1/tally_connector_heartbeat?id=eq.primary_pc`, {
+        const patchRes = await fetch(`${url}/rest/v1/tally_connector_heartbeat?id=eq.${encodeURIComponent(connId)}`, {
           method: 'PATCH',
           headers: {
             apikey: key,
@@ -89,11 +90,26 @@ module.exports = async function handler(req, res) {
     if (req.method === 'GET') {
       try {
         if (!url || !key) return res.status(200).json({ online: false, statusText: 'Supabase unconfigured' });
-        const r = await fetch(`${url}/rest/v1/tally_connector_heartbeat?id=eq.primary_pc`, {
+        const r = await fetch(`${url}/rest/v1/tally_connector_heartbeat?select=*&order=last_heartbeat.desc`, {
           headers: { apikey: key, Authorization: `Bearer ${key}` }
         });
         const rows = await r.json().catch(() => []);
-        const record = Array.isArray(rows) && rows[0] ? rows[0] : null;
+        const list = Array.isArray(rows) ? rows : [];
+        const connectors = list.map((rec) => {
+          const diff = rec.last_heartbeat ? (Date.now() - new Date(rec.last_heartbeat).getTime()) / 1000 : 9999;
+          return {
+            id: rec.id,
+            connectorName: rec.connector_name,
+            tallyOnline: rec.tally_online,
+            companyName: rec.company_name,
+            tallyVersion: rec.tally_version,
+            tallyUrl: rec.ip_info,
+            online: diff <= 75,
+            lastSeenSecondsAgo: Math.max(0, Math.round(diff)),
+            lastHeartbeat: rec.last_heartbeat,
+          };
+        });
+        const record = list[0] || null;
 
         if (!record || !record.last_heartbeat) {
           return res.status(200).json({ online: false, statusText: 'Connector Not Started', details: null });
@@ -110,7 +126,8 @@ module.exports = async function handler(req, res) {
           companyName: record.company_name,
           tallyVersion: record.tally_version,
           connectorName: record.connector_name,
-          lastHeartbeat: record.last_heartbeat
+          lastHeartbeat: record.last_heartbeat,
+          connectors
         });
       } catch (e) {
         return res.status(500).json({ error: e.message });
@@ -315,7 +332,23 @@ module.exports = async function handler(req, res) {
         return res.status(200).json({ queue: [], notice: 'Table empty or pending initialization' });
       }
       const data = await r.json();
-      return res.status(200).json({ queue: Array.isArray(data) ? data : [] });
+      let queue = Array.isArray(data) ? data : [];
+      const reqCompany = String(req.query.company || '').trim().toLowerCase();
+      const reqConnectorId = String(req.query.connectorId || '').trim().toLowerCase();
+      if (statusFilter === 'pending' && (reqCompany || reqConnectorId)) {
+        queue = queue.filter((item) => {
+          let meta = {};
+          if (item.narration && String(item.narration).includes('| JSON:')) {
+            try { meta = JSON.parse(String(item.narration).split('| JSON:')[1].trim()); } catch {}
+          }
+          const tConn = String(meta.connectorId || item.connector_id || '').trim().toLowerCase();
+          const tComp = String(meta.targetCompany || item.target_company || '').trim().toLowerCase();
+          if (tConn && reqConnectorId && tConn !== reqConnectorId) return false;
+          if (tComp && reqCompany && tComp !== reqCompany) return false;
+          return true;
+        });
+      }
+      return res.status(200).json({ queue });
     } catch (e) {
       return res.status(500).json({ error: e.message });
     }

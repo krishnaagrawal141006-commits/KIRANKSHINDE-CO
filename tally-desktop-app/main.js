@@ -55,12 +55,16 @@ function getOrCreateWhatsAppWindow() {
   return whatsappWindow;
 }
 
-// Config file path
-const configFilePath = path.join(app.getPath('userData'), 'kiran-tally-config.json');
+// Per-user RDP config file path so multiple RDP sessions on one CPU never overwrite each other
+const rdpUserSlug = String(process.env.USERNAME || process.env.USER || 'default').replace(/[^a-zA-Z0-9_-]/g, '_');
+const configFilePath = path.join(app.getPath('userData'), `kiran-tally-config-${rdpUserSlug}.json`);
 let savedConfig = {
   siteUrl: "https://kirankshinde-co.vercel.app",
   bridgeToken: "ks_tally_secret_2026",
   tallyUrl: "http://127.0.0.1:9000",
+  connectorName: `${rdpUserSlug} Desk`,
+  lockedCompany: "",
+  profiles: [],
   pollIntervalSeconds: 4
 };
 
@@ -241,8 +245,31 @@ function createTray() {
 ipcMain.handle('get-initial-state', () => {
   return {
     stats: { ...engine.stats, isPaused: engine.isPaused },
+    config: {
+      tallyUrl: engine.config.tallyUrl,
+      connectorName: engine.config.connectorName,
+      lockedCompany: engine.config.lockedCompany,
+      profiles: engine.config.profiles || [],
+    },
     logs: recentLogs
   };
+});
+
+ipcMain.handle('tally-scan-ports', async () => {
+  return await engine.scanTallyInstances(9000, 9020);
+});
+
+ipcMain.handle('tally-set-connector', async (_event, payload = {}) => {
+  if (payload.tallyUrl) engine.config.tallyUrl = String(payload.tallyUrl).trim();
+  if (payload.connectorName !== undefined) engine.config.connectorName = String(payload.connectorName).trim();
+  if (payload.lockedCompany !== undefined) engine.config.lockedCompany = String(payload.lockedCompany).trim();
+  if (Array.isArray(payload.profiles)) engine.config.profiles = payload.profiles;
+  try {
+    fs.writeFileSync(configFilePath, JSON.stringify(engine.config, null, 2), 'utf8');
+  } catch (e) {}
+  engine.log('success', `🔌 Multi-Connector switched: ${engine.config.connectorName} → ${engine.config.tallyUrl}${engine.config.lockedCompany ? ` [Company Lock: ${engine.config.lockedCompany}]` : ' [Auto Company]'}`);
+  await engine.syncNow();
+  return { ok: true, config: engine.config, stats: engine.stats };
 });
 
 ipcMain.on('window-minimize', () => {
@@ -733,8 +760,17 @@ function startLocalVaultBridgeServer() {
     res.writeHead(404);
     res.end();
   });
-  localVaultServer.on('error', () => {});
-  localVaultServer.listen(49752, '127.0.0.1');
+  let vaultPort = 49752;
+  const tryListen = (port) => {
+    localVaultServer.listen(port, '127.0.0.1');
+  };
+  localVaultServer.on('error', (err) => {
+    if (err && err.code === 'EADDRINUSE' && vaultPort < 49770) {
+      vaultPort += 1;
+      setTimeout(() => tryListen(vaultPort), 50);
+    }
+  });
+  tryListen(vaultPort);
 }
 
 app.on('before-quit', () => {

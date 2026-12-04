@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('api', {
   openBankConverterSource: () => ipcRenderer.send('open-bank-converter-source'),
   getInitialState: () => ipcRenderer.invoke('get-initial-state'),
   saveConfig: (cfg) => ipcRenderer.send('save-config', cfg),
+  scanTallyPorts: () => ipcRenderer.invoke('tally-scan-ports'),
+  setTallyConnector: (cfg) => ipcRenderer.invoke('tally-set-connector', cfg),
   browseBankPdf: () => ipcRenderer.invoke('browse-bank-pdf'),
   convertBankPdf: (filePath) => ipcRenderer.invoke('convert-bank-pdf', filePath),
   classifyBankNarrations: (txs) => ipcRenderer.invoke('ai-classify-narrations', txs),

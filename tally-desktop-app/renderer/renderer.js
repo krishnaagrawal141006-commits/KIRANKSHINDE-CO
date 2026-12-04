@@ -713,6 +713,106 @@ window.editSyncedRow = async function(invoiceId, clientName, amount, voucherNo, 
   }
 };
 
+// ================= MULTI-CONNECTOR & CLIENT COMPANY LOCK =================
+(function initMultiConnector() {
+  const nameInput = document.getElementById('mcConnectorName');
+  const portSelect = document.getElementById('mcTallyUrl');
+  const companySelect = document.getElementById('mcLockedCompany');
+  const btnScan = document.getElementById('btnScanTallyPorts');
+  const btnApply = document.getElementById('btnApplyConnector');
+  const lockBadge = document.getElementById('mcLockBadge');
+  let scannedInstances = [];
+
+  function populateCompaniesForUrl(url, selectedCompany = '') {
+    if (!companySelect) return;
+    const found = scannedInstances.find((x) => x.url === url);
+    const list = found?.companies || [];
+    const opts = ['<option value="">Auto (Active Tally Company)</option>'];
+    list.forEach((c) => {
+      opts.push(`<option value="${c.replace(/"/g, '&quot;')}">${c}</option>`);
+    });
+    if (selectedCompany && !list.includes(selectedCompany)) {
+      opts.push(`<option value="${selectedCompany.replace(/"/g, '&quot;')}">${selectedCompany} (Saved Lock)</option>`);
+    }
+    companySelect.innerHTML = opts.join('');
+    companySelect.value = selectedCompany || '';
+  }
+
+  function updateLockBadge(lockedCompany, url) {
+    if (tallyPortVal && url) tallyPortVal.textContent = url.replace(/^https?:\/\//, '');
+    if (!lockBadge) return;
+    if (lockedCompany) {
+      lockBadge.textContent = `LOCKED: ${lockedCompany}`;
+      lockBadge.style.background = 'rgba(245,158,11,0.22)';
+      lockBadge.style.color = '#fbbf24';
+    } else {
+      lockBadge.textContent = 'Auto Company Mode';
+      lockBadge.style.background = 'rgba(16,185,129,0.16)';
+      lockBadge.style.color = '#34d399';
+    }
+  }
+
+  async function scanPorts() {
+    if (!btnScan || !window.api?.scanTallyPorts) return;
+    const orig = btnScan.innerHTML;
+    btnScan.disabled = true;
+    btnScan.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Scanning...';
+    try {
+      scannedInstances = (await window.api.scanTallyPorts()) || [];
+      if (portSelect && scannedInstances.length) {
+        const curVal = portSelect.value;
+        portSelect.innerHTML = scannedInstances
+          .map((inst) => `<option value="${inst.url}">Port ${inst.port} — ${inst.company || 'Tally Active'}</option>`)
+          .join('');
+        if (scannedInstances.some((i) => i.url === curVal)) portSelect.value = curVal;
+        populateCompaniesForUrl(portSelect.value, companySelect?.value || '');
+      } else {
+        appendLog({ level: 'warn', text: 'No open TallyPrime instances found on ports 9000–9020. Ensure Tally XML Server is ON.', time: new Date().toLocaleTimeString('en-IN') });
+      }
+    } catch (e) {
+      appendLog({ level: 'error', text: `Port scan failed: ${e.message}`, time: new Date().toLocaleTimeString('en-IN') });
+    } finally {
+      btnScan.disabled = false;
+      btnScan.innerHTML = orig;
+    }
+  }
+
+  portSelect?.addEventListener('change', () => {
+    populateCompaniesForUrl(portSelect.value, '');
+  });
+
+  btnScan?.addEventListener('click', scanPorts);
+
+  btnApply?.addEventListener('click', async () => {
+    if (!window.api?.setTallyConnector) return;
+    const payload = {
+      connectorName: nameInput?.value?.trim() || 'Office Desk',
+      tallyUrl: portSelect?.value || 'http://127.0.0.1:9000',
+      lockedCompany: companySelect?.value || '',
+    };
+    await window.api.setTallyConnector(payload);
+    updateLockBadge(payload.lockedCompany, payload.tallyUrl);
+  });
+
+  window.api?.getInitialState?.().then((st) => {
+    const cfg = st?.config || {};
+    if (nameInput && cfg.connectorName) nameInput.value = cfg.connectorName;
+    if (portSelect && cfg.tallyUrl) {
+      if (![...portSelect.options].some((o) => o.value === cfg.tallyUrl)) {
+        const opt = document.createElement('option');
+        opt.value = cfg.tallyUrl;
+        opt.textContent = cfg.tallyUrl.replace(/^https?:\/\//, '');
+        portSelect.appendChild(opt);
+      }
+      portSelect.value = cfg.tallyUrl;
+    }
+    populateCompaniesForUrl(cfg.tallyUrl || 'http://127.0.0.1:9000', cfg.lockedCompany || '');
+    updateLockBadge(cfg.lockedCompany || '', cfg.tallyUrl || '');
+    scanPorts();
+  }).catch(() => {});
+})();
+
+
 
 
 

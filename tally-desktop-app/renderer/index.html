@@ -20,10 +20,43 @@
       </div>
     </div>
     <div class="window-controls">
+      <span id="staffUserPill" style="display:none; font-size:0.74rem; font-weight:700; color:#0f172a; background:#f1f5f9; border:1px solid #cbd5e1; padding:3px 10px; border-radius:999px; margin-right:6px;">
+        <i class="fa-solid fa-user-check" style="color:#059669;"></i> <span id="staffUserLabel"></span>
+      </span>
+      <button class="win-btn" id="btnStaffLogout" title="Logout / Switch Staff" style="display:none; width:auto; padding:0 8px; font-size:0.72rem; font-weight:700; color:#dc2626; margin-right:6px;">
+        <i class="fa-solid fa-right-from-bracket"></i> Logout
+      </button>
       <button class="win-btn" id="btnMinimize" title="Minimize to Tray"><i class="fa-solid fa-minus"></i></button>
       <button class="win-btn win-close" id="btnClose" title="Close (Keeps running in System Tray)"><i class="fa-solid fa-xmark"></i></button>
     </div>
   </header>
+
+  <!-- Staff / CA Login Gate Overlay -->
+  <div id="staffLoginOverlay" style="position:fixed; inset:48px 0 0 0; z-index:9999; background:rgba(248,250,252,0.98); display:none; align-items:center; justify-content:center; padding:24px;">
+    <div style="width:100%; max-width:410px; background:#ffffff; border:1px solid #e2e8f0; border-radius:16px; padding:26px; box-shadow:0 20px 45px rgba(15,23,42,0.08);">
+      <div style="display:flex; align-items:center; gap:12px; margin-bottom:16px;">
+        <div class="brand-logo" style="width:38px; height:38px; font-size:1rem;">KS</div>
+        <div>
+          <h3 style="margin:0; font-size:1.05rem; color:#0f172a;">Staff / CA Login Required</h3>
+          <div style="font-size:0.76rem; color:#64748b;">Sign in with your FinSync Work Email &amp; Password</div>
+        </div>
+      </div>
+      <form id="staffLoginForm" style="display:flex; flex-direction:column; gap:12px;">
+        <div>
+          <label style="display:block; font-size:0.76rem; font-weight:700; color:#475569; margin-bottom:4px;">Work Email *</label>
+          <input type="email" id="staffLoginEmail" class="mc-input" style="width:100%; padding:10px 12px;" placeholder="e.g. suraj@cakiran.co.in" required>
+        </div>
+        <div>
+          <label style="display:block; font-size:0.76rem; font-weight:700; color:#475569; margin-bottom:4px;">Password *</label>
+          <input type="password" id="staffLoginPass" class="mc-input" style="width:100%; padding:10px 12px;" placeholder="Enter password" required>
+        </div>
+        <div id="staffLoginErr" style="display:none; font-size:0.78rem; color:#b91c1c; background:#fef2f2; border:1px solid #fecaca; border-radius:8px; padding:8px 10px;"></div>
+        <button type="submit" id="staffLoginBtn" class="btn btn-toggle-sync" style="justify-content:center; padding:10px 14px; font-size:0.86rem;">
+          <i class="fa-solid fa-right-to-bracket"></i> Login &amp; Connect Tally
+        </button>
+      </form>
+    </div>
+  </div>
 
   <!-- Top App Navigation Tabs -->
   <nav class="app-nav">

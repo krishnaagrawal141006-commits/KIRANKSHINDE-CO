@@ -659,6 +659,7 @@ class TallySyncEngine extends EventEmitter {
       }, JSON.stringify({
         connectorId: this.config.connectorId,
         connectorName: this.config.connectorName || 'Kiran Shinde PC Connector (Desktop GUI)',
+        staffEmail: this.config.staffEmail || '',
         tallyUrl: this.config.tallyUrl,
         lockedCompany: this.config.lockedCompany || '',
         tallyOnline: tallyStatus.online,

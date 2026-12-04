@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld('api', {
   openTallySettings: () => ipcRenderer.send('open-tally-settings'),
   openBankConverterSource: () => ipcRenderer.send('open-bank-converter-source'),
   getInitialState: () => ipcRenderer.invoke('get-initial-state'),
+  staffLogin: (creds) => ipcRenderer.invoke('staff-login', creds),
+  staffLogout: () => ipcRenderer.invoke('staff-logout'),
   saveConfig: (cfg) => ipcRenderer.send('save-config', cfg),
   scanTallyPorts: () => ipcRenderer.invoke('tally-scan-ports'),
   setTallyConnector: (cfg) => ipcRenderer.invoke('tally-set-connector', cfg),

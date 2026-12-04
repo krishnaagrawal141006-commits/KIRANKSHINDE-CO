@@ -810,8 +810,57 @@ window.editSyncedRow = async function(invoiceId, clientName, amount, voucherNo, 
     }
     populateCompaniesForUrl(cfg.tallyUrl || 'http://127.0.0.1:9000', cfg.lockedCompany || '');
     updateLockBadge(cfg.lockedCompany || '', cfg.tallyUrl || '');
-    scanPorts();
+    applyStaffAuthUi(cfg);
+    if (cfg.staffEmail) scanPorts();
   }).catch(() => {});
+
+  const loginOverlay = document.getElementById('staffLoginOverlay');
+  const loginForm = document.getElementById('staffLoginForm');
+  const loginEmail = document.getElementById('staffLoginEmail');
+  const loginPass = document.getElementById('staffLoginPass');
+  const loginErr = document.getElementById('staffLoginErr');
+  const loginBtn = document.getElementById('staffLoginBtn');
+  const staffUserPill = document.getElementById('staffUserPill');
+  const staffUserLabel = document.getElementById('staffUserLabel');
+  const btnStaffLogout = document.getElementById('btnStaffLogout');
+
+  function applyStaffAuthUi(cfg = {}) {
+    if (cfg.staffEmail) {
+      if (loginOverlay) loginOverlay.style.display = 'none';
+      if (staffUserPill) staffUserPill.style.display = 'inline-flex';
+      if (staffUserLabel) staffUserLabel.textContent = `${cfg.staffName || cfg.staffEmail} (${cfg.staffRole || 'Staff'})`;
+      if (btnStaffLogout) btnStaffLogout.style.display = 'inline-flex';
+      if (nameInput && !nameInput.value) nameInput.value = cfg.staffName || cfg.staffEmail;
+    } else {
+      if (loginOverlay) loginOverlay.style.display = 'flex';
+      if (staffUserPill) staffUserPill.style.display = 'none';
+      if (btnStaffLogout) btnStaffLogout.style.display = 'none';
+    }
+  }
+
+  loginForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (loginErr) loginErr.style.display = 'none';
+    if (loginBtn) { loginBtn.disabled = true; loginBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Signing in...'; }
+    try {
+      const res = await window.api?.staffLogin({ email: loginEmail?.value, password: loginPass?.value });
+      if (!res?.ok) {
+        if (loginErr) { loginErr.textContent = res?.error || 'Login failed'; loginErr.style.display = 'block'; }
+      } else {
+        if (loginPass) loginPass.value = '';
+        applyStaffAuthUi(res);
+        if (nameInput) nameInput.value = `${res.staffName} (${res.staffEmail})`;
+        scanPorts();
+      }
+    } finally {
+      if (loginBtn) { loginBtn.disabled = false; loginBtn.innerHTML = '<i class="fa-solid fa-right-to-bracket"></i> Login & Connect Tally'; }
+    }
+  });
+
+  btnStaffLogout?.addEventListener('click', async () => {
+    await window.api?.staffLogout();
+    applyStaffAuthUi({});
+  });
 })();
 
 

@@ -250,9 +250,80 @@ ipcMain.handle('get-initial-state', () => {
       connectorName: engine.config.connectorName,
       lockedCompany: engine.config.lockedCompany,
       profiles: engine.config.profiles || [],
+      staffEmail: engine.config.staffEmail || '',
+      staffName: engine.config.staffName || '',
+      staffRole: engine.config.staffRole || '',
     },
     logs: recentLogs
   };
+});
+
+ipcMain.handle('staff-login', async (_event, { email, password } = {}) => {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanPass = String(password || '');
+  if (!cleanEmail || !cleanPass) {
+    return { ok: false, error: 'Work Email and Password are required.' };
+  }
+  try {
+    const siteUrl = String(engine.config.siteUrl || 'https://kirankshinde-co.vercel.app').replace(/\/+$/, '');
+    const cfgRes = await engine.request(`${siteUrl}/api/public-config`, { method: 'GET' });
+    const pubCfg = JSON.parse(cfgRes.body || '{}');
+    if (!pubCfg.url || !pubCfg.publishableKey) {
+      return { ok: false, error: 'Cloud Supabase config unavailable.' };
+    }
+
+    const authRes = await engine.request(`${pubCfg.url}/auth/v1/token?grant_type=password`, {
+      method: 'POST',
+      headers: {
+        apikey: pubCfg.publishableKey,
+        'Content-Type': 'application/json',
+      },
+    }, JSON.stringify({ email: cleanEmail, password: cleanPass }));
+    const authData = JSON.parse(authRes.body || '{}');
+    if (authRes.statusCode !== 200 || !authData.access_token) {
+      return { ok: false, error: authData.error_description || authData.msg || 'Invalid email or password.' };
+    }
+
+    const bootRes = await engine.request(`${siteUrl}/api/pms?action=bootstrap`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${authData.access_token}` },
+    });
+    const bootData = JSON.parse(bootRes.body || '{}');
+    const actor = bootData.actor || {};
+    const staffName = actor.employeeName || cleanEmail.split('@')[0];
+    const staffRole = actor.isAdmin ? 'Admin (CA)' : (actor.designation || 'Staff');
+    const emailSlug = cleanEmail.replace(/[^a-z0-9]/g, '_');
+
+    engine.config.staffEmail = cleanEmail;
+    engine.config.staffName = staffName;
+    engine.config.staffRole = staffRole;
+    engine.config.staffId = actor.employeeId || '';
+    engine.config.connectorName = `${staffName} (${cleanEmail})`;
+    engine.config.connectorId = `staff_${emailSlug}`;
+    try {
+      fs.writeFileSync(configFilePath, JSON.stringify(engine.config, null, 2), 'utf8');
+    } catch (e) {}
+
+    if (!engine.isRunning) engine.start();
+    else engine.syncNow();
+    engine.log('success', `👤 Staff logged in: ${staffName} (${cleanEmail})`);
+    return { ok: true, staffEmail: cleanEmail, staffName, staffRole };
+  } catch (err) {
+    return { ok: false, error: err.message || 'Login failed.' };
+  }
+});
+
+ipcMain.handle('staff-logout', async () => {
+  engine.log('info', `🔒 Staff logged out: ${engine.config.staffEmail || 'Staff'}`);
+  engine.stop();
+  engine.config.staffEmail = '';
+  engine.config.staffName = '';
+  engine.config.staffRole = '';
+  engine.config.staffId = '';
+  try {
+    fs.writeFileSync(configFilePath, JSON.stringify(engine.config, null, 2), 'utf8');
+  } catch (e) {}
+  return { ok: true };
 });
 
 ipcMain.handle('tally-scan-ports', async () => {
@@ -696,8 +767,10 @@ if (!gotTheLock) {
   });
 
   app.whenReady().then(() => {
-    // 1. Start Engine First
-    engine.start();
+    // 1. Start Engine only if staff is already logged in
+    if (engine.config.staffEmail) {
+      engine.start();
+    }
 
     // 2. Create Window
     createWindow();

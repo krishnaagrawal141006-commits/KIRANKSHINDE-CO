@@ -6,7 +6,7 @@
   "scripts": {
     "start": "electron .",
     "pack": "node node_modules/electron-builder/cli.js --dir",
-    "build:exe": "node node_modules/electron-builder/cli.js --win portable"
+    "build:exe": "node node_modules/electron-builder/cli.js --win nsis"
   },
   "author": "CA Kiran K. Shinde & Co.",
   "license": "ISC",
@@ -26,7 +26,7 @@
     },
     "win": {
       "target": [
-        "portable"
+        "nsis"
       ],
       "signAndEditExecutable": false
     }

@@ -346,7 +346,7 @@ function advanceReminderDate(dateStr, frequency) {
 }
 
 async function handleBootstrap(cfg, actor) {
-  const [tasksMaster, odsWorkflows, billingEntities, employees, clients, clientTasksRaw, recurrenceRaw, taskLogsRaw, invoicesRaw, subassignmentsRaw, notificationsRaw, clientDocsRaw, trainingVideosRaw, officeRemindersRaw, attendanceRaw, monthlyReviewsRaw] =
+  const [tasksMaster, odsWorkflows, billingEntities, employees, clients, clientTasksRaw, recurrenceRaw, taskLogsRaw, invoicesRaw, subassignmentsRaw, notificationsRaw, clientDocsRaw, trainingVideosRaw, officeRemindersRaw, attendanceRaw, monthlyReviewsRaw, biometricPunchesRaw] =
     await Promise.all([
       sbRest(cfg, 'tasks_master?select=*&order=id.asc'),
       sbRest(cfg, 'ods_workflow_templates?select=*&order=sheet_index.asc').catch(() => []),
@@ -364,6 +364,7 @@ async function handleBootstrap(cfg, actor) {
       sbRest(cfg, 'office_reminders?select=*&order=next_due_date.asc').catch(() => []),
       sbRest(cfg, 'employee_attendance?select=*&order=work_date.desc,created_at.desc').catch(() => []),
       sbRest(cfg, 'employee_monthly_reviews?select=*&order=month_key.desc,created_at.desc').catch(() => []),
+      sbRest(cfg, 'biometric_punches?select=*&order=punched_at.desc&limit=300').catch(() => []),
     ]);
 
   const taskMap = new Map((tasksMaster || []).map((t) => [t.id, t]));
@@ -515,6 +516,10 @@ async function handleBootstrap(cfg, actor) {
     ? (monthlyReviewsRaw || [])
     : (monthlyReviewsRaw || []).filter((r) => r.employee_id === actor.employeeId && r.slip_status === 'PUBLISHED');
 
+  const visiblePunches = actor.isAdmin
+    ? (biometricPunchesRaw || [])
+    : (biometricPunchesRaw || []).filter((p) => p.employee_id === actor.employeeId);
+
   return {
     mode: 'supabase_live',
     actor,
@@ -535,8 +540,88 @@ async function handleBootstrap(cfg, actor) {
     officeReminders: officeRemindersRaw || [],
     attendanceLogs: visibleAttendance,
     monthlyReviews: visibleReviews,
+    biometricPunches: visiblePunches,
     upcomingDueAlerts,
   };
+}
+
+async function recordAttendancePunch(cfg, { employeeId, biometricUserId = null, direction = 'AUTO', source = 'BIOMETRIC_THUMB', deviceName = 'Office Biometric Machine', punchedAtIso = null, rawPayload = {} }) {
+  const tsIso = punchedAtIso ? new Date(punchedAtIso).toISOString() : new Date().toISOString();
+  const workDate = tsIso.slice(0, 10);
+
+  let finalDir = String(direction || 'AUTO').toUpperCase();
+  if (finalDir !== 'IN' && finalDir !== 'OUT') {
+    const latest = await sbRest(
+      cfg,
+      `biometric_punches?select=punch_direction&employee_id=eq.${encodeURIComponent(employeeId)}&work_date=eq.${workDate}&order=punched_at.desc&limit=1`
+    ).catch(() => []);
+    finalDir = latest?.[0]?.punch_direction === 'IN' ? 'OUT' : 'IN';
+  }
+
+  const punchRows = await sbRest(cfg, 'biometric_punches', {
+    method: 'POST',
+    prefer: 'return=representation',
+    body: {
+      employee_id: employeeId,
+      biometric_user_id: biometricUserId,
+      punch_direction: finalDir,
+      source,
+      device_name: deviceName,
+      punched_at: tsIso,
+      work_date: workDate,
+      raw_payload: rawPayload,
+    },
+  });
+
+  const empPatch = {
+    is_online: finalDir === 'IN',
+    last_seen_at: tsIso,
+  };
+  if (finalDir === 'IN') empPatch.last_login_at = tsIso;
+  else empPatch.last_logout_at = tsIso;
+
+  await sbRest(cfg, `employees?id=eq.${encodeURIComponent(employeeId)}`, {
+    method: 'PATCH',
+    body: empPatch,
+  });
+
+  // Update daily attendance summary (first IN -> latest OUT)
+  const existingAtt = await sbRest(
+    cfg,
+    `employee_attendance?select=*&employee_id=eq.${encodeURIComponent(employeeId)}&work_date=eq.${workDate}&attendance_type=eq.OFFICE&limit=1`
+  ).catch(() => []);
+  const att = existingAtt?.[0];
+  if (!att) {
+    await sbRest(cfg, 'employee_attendance', {
+      method: 'POST',
+      prefer: 'return=minimal',
+      body: {
+        employee_id: employeeId,
+        work_date: workDate,
+        attendance_type: 'OFFICE',
+        check_in_at: tsIso,
+        check_out_at: finalDir === 'OUT' ? tsIso : null,
+        total_minutes: 0,
+        notes: `${source} (${deviceName})`,
+      },
+    }).catch(() => null);
+  } else {
+    const checkInMs = new Date(att.check_in_at || tsIso).getTime();
+    const outMs = finalDir === 'OUT' ? new Date(tsIso).getTime() : (att.check_out_at ? new Date(att.check_out_at).getTime() : null);
+    const totalMins = outMs && outMs > checkInMs ? Math.round((outMs - checkInMs) / 60000) : Number(att.total_minutes || 0);
+    const otMins = Math.max(0, totalMins - 480);
+    await sbRest(cfg, `employee_attendance?id=eq.${encodeURIComponent(att.id)}`, {
+      method: 'PATCH',
+      body: {
+        check_out_at: finalDir === 'OUT' ? tsIso : att.check_out_at,
+        total_minutes: totalMins,
+        overtime_minutes: otMins > 0 ? otMins : att.overtime_minutes,
+        notes: `${source} (${deviceName})`,
+      },
+    }).catch(() => null);
+  }
+
+  return Array.isArray(punchRows) ? punchRows[0] : punchRows;
 }
 
 module.exports = async function handler(req, res) {
@@ -827,7 +912,53 @@ module.exports = async function handler(req, res) {
     const authHeader = req.headers.authorization || '';
     const isCron = Boolean(cfg.cronSecret && authHeader === `Bearer ${cfg.cronSecret}`);
     if (!isCron) {
-      const actor = await resolveActor(req, cfg);
+      if (action === 'biometric-punch' && req.method === 'POST') {
+    const bridgeSecret = process.env.TALLY_BRIDGE_TOKEN || 'ks_tally_secret_2026';
+    const xBridge = req.headers['x-bridge-token'] || body.bridgeToken || '';
+    const authHdr = req.headers.authorization || '';
+    const isTrustedBridge = Boolean(
+      xBridge === bridgeSecret ||
+      (cfg.cronSecret && authHdr === `Bearer ${cfg.cronSecret}`)
+    );
+    if (!isTrustedBridge) {
+      const a = await resolveActor(req, cfg);
+      if (!a.authenticated || !a.isAdmin) {
+        return res.status(401).json({ error: 'Unauthorized biometric punch' });
+      }
+    }
+    try {
+      const punchesInput = Array.isArray(body.punches) ? body.punches : [body];
+      const emps = await sbRest(cfg, 'employees?select=id,name,biometric_user_id');
+      const byBioId = new Map((emps || []).filter((e) => e.biometric_user_id).map((e) => [String(e.biometric_user_id).trim(), e]));
+      const byEmpId = new Map((emps || []).map((e) => [String(e.id), e]));
+      const recorded = [];
+      const unmatched = [];
+
+      for (const p of punchesInput) {
+        const bioUid = p.biometricUserId ? String(p.biometricUserId).trim() : '';
+        const emp = (p.employeeId && byEmpId.get(String(p.employeeId))) || (bioUid && byBioId.get(bioUid));
+        if (!emp) {
+          unmatched.push(bioUid || p.employeeId || 'unknown');
+          continue;
+        }
+        const saved = await recordAttendancePunch(cfg, {
+          employeeId: emp.id,
+          biometricUserId: bioUid || emp.biometric_user_id || null,
+          direction: p.direction || 'AUTO',
+          source: ['BIOMETRIC_THUMB', 'RFID_CARD'].includes(p.source) ? p.source : 'BIOMETRIC_THUMB',
+          deviceName: String(p.deviceName || 'Office Biometric Machine').trim(),
+          punchedAtIso: p.punchedAt || null,
+          rawPayload: p,
+        });
+        recorded.push(saved);
+      }
+      return res.status(200).json({ ok: true, recordedCount: recorded.length, unmatched, recorded });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  }
+
+  const actor = await resolveActor(req, cfg);
       if (!actor.authenticated || !actor.isAdmin) {
         return res.status(401).json({ error: 'Unauthorized recurring trigger' });
       }
@@ -836,6 +967,52 @@ module.exports = async function handler(req, res) {
       const asOf = String(req.query.asOf || body.asOf || new Date().toISOString().slice(0, 10));
       const data = await sbRpc(cfg, 'generate_due_recurring_tasks', { p_as_of: asOf });
       return res.status(200).json(data || { asOf, createdCount: 0, createdIds: [] });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  }
+
+  if (action === 'biometric-punch' && req.method === 'POST') {
+    const bridgeSecret = process.env.TALLY_BRIDGE_TOKEN || 'ks_tally_secret_2026';
+    const xBridge = req.headers['x-bridge-token'] || body.bridgeToken || '';
+    const authHdr = req.headers.authorization || '';
+    const isTrustedBridge = Boolean(
+      xBridge === bridgeSecret ||
+      (cfg.cronSecret && authHdr === `Bearer ${cfg.cronSecret}`)
+    );
+    if (!isTrustedBridge) {
+      const a = await resolveActor(req, cfg);
+      if (!a.authenticated || !a.isAdmin) {
+        return res.status(401).json({ error: 'Unauthorized biometric punch' });
+      }
+    }
+    try {
+      const punchesInput = Array.isArray(body.punches) ? body.punches : [body];
+      const emps = await sbRest(cfg, 'employees?select=id,name,biometric_user_id');
+      const byBioId = new Map((emps || []).filter((e) => e.biometric_user_id).map((e) => [String(e.biometric_user_id).trim(), e]));
+      const byEmpId = new Map((emps || []).map((e) => [String(e.id), e]));
+      const recorded = [];
+      const unmatched = [];
+
+      for (const p of punchesInput) {
+        const bioUid = p.biometricUserId ? String(p.biometricUserId).trim() : '';
+        const emp = (p.employeeId && byEmpId.get(String(p.employeeId))) || (bioUid && byBioId.get(bioUid));
+        if (!emp) {
+          unmatched.push(bioUid || p.employeeId || 'unknown');
+          continue;
+        }
+        const saved = await recordAttendancePunch(cfg, {
+          employeeId: emp.id,
+          biometricUserId: bioUid || emp.biometric_user_id || null,
+          direction: p.direction || 'AUTO',
+          source: ['BIOMETRIC_THUMB', 'RFID_CARD'].includes(p.source) ? p.source : 'BIOMETRIC_THUMB',
+          deviceName: String(p.deviceName || 'Office Biometric Machine').trim(),
+          punchedAtIso: p.punchedAt || null,
+          rawPayload: p,
+        });
+        recorded.push(saved);
+      }
+      return res.status(200).json({ ok: true, recordedCount: recorded.length, unmatched, recorded });
     } catch (err) {
       return res.status(500).json({ error: err.message });
     }
@@ -1606,6 +1783,51 @@ module.exports = async function handler(req, res) {
         created += 1;
       }
       return res.status(200).json({ ok: true, created });
+    }
+
+    if (action === 'portal-presence' && req.method === 'POST') {
+      const empId = actor.employeeId;
+      if (!empId) return res.status(200).json({ ok: true, skipped: 'no_employee_profile' });
+      const ev = String(body.event || 'PING').toUpperCase();
+      const nowIso = new Date().toISOString();
+      if (ev === 'LOGIN') {
+        const punch = await recordAttendancePunch(cfg, {
+          employeeId: empId,
+          direction: 'IN',
+          source: 'PORTAL_LOGIN',
+          deviceName: 'FinSync Web Portal',
+          punchedAtIso: nowIso,
+        });
+        return res.status(200).json({ ok: true, punch });
+      }
+      if (ev === 'LOGOUT') {
+        const punch = await recordAttendancePunch(cfg, {
+          employeeId: empId,
+          direction: 'OUT',
+          source: 'PORTAL_LOGOUT',
+          deviceName: 'FinSync Web Portal',
+          punchedAtIso: nowIso,
+        });
+        return res.status(200).json({ ok: true, punch });
+      }
+      await sbRest(cfg, `employees?id=eq.${encodeURIComponent(empId)}`, {
+        method: 'PATCH',
+        body: { is_online: true, last_seen_at: nowIso },
+      });
+      return res.status(200).json({ ok: true });
+    }
+
+    if (action === 'biometric-map-employee' && req.method === 'POST') {
+      if (!actor.isAdmin) return res.status(403).json({ error: 'Only Admin can map Biometric IDs' });
+      const employeeId = String(body.employeeId || '').trim();
+      const biometricUserId = String(body.biometricUserId || '').trim() || null;
+      if (!employeeId) return res.status(400).json({ error: 'employeeId required' });
+      const updated = await sbRest(cfg, `employees?id=eq.${encodeURIComponent(employeeId)}`, {
+        method: 'PATCH',
+        prefer: 'return=representation',
+        body: { biometric_user_id: biometricUserId },
+      });
+      return res.status(200).json({ employee: Array.isArray(updated) ? updated[0] : updated });
     }
 
     if (action === 'sop' && req.method === 'PATCH') {

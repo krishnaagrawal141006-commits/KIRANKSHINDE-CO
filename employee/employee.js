@@ -1120,6 +1120,7 @@
       if (!EmpPortal.supabase) throw new Error('Supabase configuration missing.');
       const res = await EmpPortal.supabase.auth.signInWithPassword({ email, password });
       if (res.error) throw new Error(res.error.message);
+      await EmpPortal.api('portal-presence', 'POST', { event: 'LOGIN' }).catch(() => {});
       await EmpPortal.refresh();
       loginCard.classList.add('hidden');
       portalCard.classList.remove('hidden');
@@ -1132,6 +1133,7 @@
   });
 
   document.getElementById('logoutBtn').addEventListener('click', async () => {
+    await EmpPortal.api('portal-presence', 'POST', { event: 'LOGOUT' }).catch(() => {});
     await EmpPortal.supabase?.auth.signOut().catch(() => {});
     portalCard.classList.add('hidden');
     loginCard.classList.remove('hidden');
@@ -1144,6 +1146,7 @@
     try {
       const token = await EmpPortal.getToken();
       if (token) {
+        await EmpPortal.api('portal-presence', 'POST', { event: 'PING' }).catch(() => {});
         await EmpPortal.refresh();
         loginCard.classList.add('hidden');
         portalCard.classList.remove('hidden');
@@ -1153,10 +1156,11 @@
     }
   }, 400);
 
-  // 30s background poll for new uploads / alerts
+  // 30s background poll for new uploads / alerts + presence ping
   setInterval(async () => {
     if (document.hidden || portalCard.classList.contains('hidden')) return;
     try {
+      await EmpPortal.api('portal-presence', 'POST', { event: 'PING' }).catch(() => {});
       await EmpPortal.refresh();
     } catch {
       // Ignore transient poll errors

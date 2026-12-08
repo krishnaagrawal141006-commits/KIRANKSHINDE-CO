@@ -2176,20 +2176,35 @@
       const totalBankAudits = rows.reduce((s, r) => s + r.bankAuditDays, 0);
       const publishedCount = rows.filter((r) => r.saved.slip_status === 'PUBLISHED').length;
 
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const punches = this.state.biometricPunches || [];
+      const empNameMap = new Map(employees.map((e) => [e.id, e.name]));
+      const fmtTime = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—');
+      const onlineCount = employees.filter((e) => e.is_online).length;
+
       root.innerHTML = `
         <div style="background:linear-gradient(135deg,#0f172a 0%,#1e293b 100%); color:#fff; border-radius:16px; padding:20px 24px; margin-bottom:16px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px; box-shadow:0 10px 25px rgba(15,23,42,0.12);">
           <div>
-            <div style="font-size:0.72rem; letter-spacing:1.2px; text-transform:uppercase; color:#fbbf24; font-weight:700;">CA ADMIN PAYROLL &amp; PERFORMANCE DESK</div>
-            <h2 style="margin:4px 0 2px; font-size:1.3rem; color:#fff;">Employee HR, 5-Star Rating &amp; Salary Slips</h2>
-            <p style="margin:0; font-size:0.8rem; color:#cbd5e1;">Track monthly hours, Bank Audit OTP days, overtime, rate 1–5 stars &amp; publish employee Salary Slips.</p>
+            <div style="font-size:0.72rem; letter-spacing:1.2px; text-transform:uppercase; color:#fbbf24; font-weight:700;">CA ADMIN PAYROLL, BIOMETRIC &amp; LIVE PRESENCE DESK</div>
+            <h2 style="margin:4px 0 2px; font-size:1.3rem; color:#fff;">Live Attendance, Biometric Machine, 5-Star Rating &amp; Incentives</h2>
+            <p style="margin:0; font-size:0.8rem; color:#cbd5e1;">Real-time Online/Login/Logout timestamps, Thumbprint &amp; RFID Card taps, Projects Done, Overtime &amp; Salary Slips.</p>
           </div>
-          <div style="display:flex; gap:10px; align-items:center; background:rgba(255,255,255,0.08); padding:8px 14px; border-radius:12px; border:1px solid rgba(255,255,255,0.14);">
-            <label style="font-size:0.8rem; font-weight:700; color:#e2e8f0;"><i class="fa-regular fa-calendar"></i> Month:</label>
-            <input type="month" class="form-input-admin" style="width:auto; background:#fff; color:#0f172a; font-weight:700; border:none;" value="${esc(monthKey)}" onchange="FinSyncPMS.setHrMonth(this.value)">
+          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+            <button type="button" class="btn-admin btn-admin-outline" style="background:#fff; color:#0f172a;" onclick="FinSyncPMS.ensureLoaded(true)">
+              <i class="fa-solid fa-rotate"></i> Refresh Live
+            </button>
+            <div style="display:flex; gap:10px; align-items:center; background:rgba(255,255,255,0.08); padding:8px 14px; border-radius:12px; border:1px solid rgba(255,255,255,0.14);">
+              <label style="font-size:0.8rem; font-weight:700; color:#e2e8f0;"><i class="fa-regular fa-calendar"></i> Month:</label>
+              <input type="month" class="form-input-admin" style="width:auto; background:#fff; color:#0f172a; font-weight:700; border:none;" value="${esc(monthKey)}" onchange="FinSyncPMS.setHrMonth(this.value)">
+            </div>
           </div>
         </div>
 
-        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:12px; margin-bottom:18px;">
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:12px; margin-bottom:18px;">
+          <div style="background:#fff; border:1px solid #e2e8f0; border-left:4px solid #10b981; border-radius:12px; padding:14px 16px;">
+            <div style="font-size:0.72rem; font-weight:700; color:#64748b; text-transform:uppercase;">Staff Online Now</div>
+            <div style="font-size:1.35rem; font-weight:800; color:#059669; margin-top:4px;">${onlineCount} / ${employees.length} <span style="font-size:0.82rem; color:#64748b;">logged in</span></div>
+          </div>
           <div style="background:#fff; border:1px solid #e2e8f0; border-left:4px solid #059669; border-radius:12px; padding:14px 16px;">
             <div style="font-size:0.72rem; font-weight:700; color:#64748b; text-transform:uppercase;">Est. Monthly Payroll</div>
             <div style="font-size:1.35rem; font-weight:800; color:#0f172a; margin-top:4px;">₹ ${totalPayroll.toLocaleString('en-IN')}</div>
@@ -2206,6 +2221,94 @@
             <div style="font-size:0.72rem; font-weight:700; color:#64748b; text-transform:uppercase;">Salary Slips Published</div>
             <div style="font-size:1.35rem; font-weight:800; color:#0f172a; margin-top:4px;">${publishedCount} / ${rows.length} <span style="font-size:0.85rem; color:#d97706;">staff</span></div>
           </div>
+        </div>
+
+        <!-- LIVE BIOMETRIC & PORTAL PRESENCE MONITOR -->
+        <div class="pms-table-wrap" style="margin-bottom:18px; border:1px solid #cbd5e1;">
+          <div style="padding:14px 16px; background:#f8fafc; border-bottom:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div>
+              <h3 style="margin:0; font-size:0.98rem; color:#0f172a;"><i class="fa-solid fa-fingerprint" style="color:#2563eb;"></i> Live Staff Presence, Biometric Machine (Thumb / Card) &amp; Projects Done</h3>
+              <p style="margin:2px 0 0; font-size:0.74rem; color:#64748b;">Every thumbprint/RFID tap &amp; portal login/logout is logged with exact timestamps. Map each employee's Biometric Machine ID below.</p>
+            </div>
+          </div>
+          <table class="pms-table">
+            <thead>
+              <tr>
+                <th>Employee &amp; Live Status</th>
+                <th>Login / Logout Timestamps</th>
+                <th>Today's Work &amp; Mode</th>
+                <th>Projects Done (Real-Time)</th>
+                <th>Biometric Machine ID &amp; Quick Tap</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows
+                .map((r) => {
+                  const e = r.emp;
+                  const id = esc(e.id);
+                  const todayAtt = attendance.find((a) => a.employee_id === e.id && a.work_date === todayIso && a.attendance_type === 'OFFICE');
+                  const todayPunches = punches.filter((p) => p.employee_id === e.id && p.work_date === todayIso);
+                  const todayHours = todayAtt?.total_minutes ? `${(todayAtt.total_minutes / 60).toFixed(1)}h` : '0h';
+                  const doneToday = tasks.filter((t) => t.assignee_id === e.id && t.status === 'Completed' && String(t.completed_at || '').startsWith(todayIso)).length;
+                  const workMode = todayPunches[0]?.source || todayAtt?.notes || 'Not punched today';
+                  return `
+                    <tr>
+                      <td>
+                        <div style="display:flex; align-items:center; gap:8px;">
+                          <span style="width:10px; height:10px; border-radius:50%; background:${e.is_online ? '#10b981' : '#94a3b8'}; display:inline-block;"></span>
+                          <strong>${esc(e.name)}</strong>
+                        </div>
+                        <div style="margin-top:3px;">
+                          ${
+                            e.is_online
+                              ? `<span class="pms-badge pms-badge-paid" style="font-size:0.68rem;">ONLINE / LOGGED IN</span>`
+                              : `<span class="pms-badge" style="font-size:0.68rem; background:#f1f5f9; color:#64748b;">LOGGED OUT</span>`
+                          }
+                        </div>
+                      </td>
+                      <td style="font-size:0.76rem;">
+                        <div><span style="color:#059669; font-weight:700;">Login:</span> ${esc(fmtTime(e.last_login_at))}</div>
+                        <div><span style="color:#dc2626; font-weight:700;">Logout:</span> ${esc(fmtTime(e.last_logout_at))}</div>
+                      </td>
+                      <td style="font-size:0.76rem;">
+                        <div>Today: <strong>${todayHours}</strong> • Month: <strong>${r.totalHours}h</strong></div>
+                        <div style="color:#475569;">${esc(workMode)} (${todayPunches.length} taps)</div>
+                      </td>
+                      <td style="font-size:0.78rem;">
+                        <div><strong>${doneToday}</strong> done today</div>
+                        <div style="color:#64748b;"><strong>${r.completedCount}</strong> done in ${esc(monthKey)}</div>
+                      </td>
+                      <td>
+                        <div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap;">
+                          <input type="text" id="bio_id_${id}" class="form-input-admin" style="width:76px; padding:4px 6px; font-size:0.74rem;" value="${esc(e.biometric_user_id || '')}" placeholder="ID e.g. 101">
+                          <button type="button" class="btn-admin btn-admin-outline" style="padding:3px 7px; font-size:0.7rem;" onclick="FinSyncPMS.saveBiometricId('${id}')">Map</button>
+                          <button type="button" class="btn-admin btn-admin-outline" style="padding:3px 7px; font-size:0.7rem; color:#059669;" onclick="FinSyncPMS.triggerBioTap('${id}', 'IN')">Tap IN</button>
+                          <button type="button" class="btn-admin btn-admin-outline" style="padding:3px 7px; font-size:0.7rem; color:#dc2626;" onclick="FinSyncPMS.triggerBioTap('${id}', 'OUT')">Tap OUT</button>
+                        </div>
+                      </td>
+                    </tr>
+                  `;
+                })
+                .join('')}
+            </tbody>
+          </table>
+          ${
+            punches.length > 0
+              ? `<div style="padding:10px 16px; background:#f8fafc; border-top:1px solid #e2e8f0; max-height:130px; overflow:auto;">
+                  <div style="font-size:0.72rem; font-weight:800; color:#475569; margin-bottom:4px;">RECENT BIOMETRIC &amp; PORTAL PUNCH LOGS (EVERY TAP)</div>
+                  ${punches
+                    .slice(0, 12)
+                    .map(
+                      (p) => `<div style="font-size:0.74rem; color:#334155; padding:2px 0; border-bottom:1px dashed #e2e8f0;">
+                        <strong>${esc(empNameMap.get(p.employee_id) || 'Staff')}</strong>
+                        <span style="font-weight:700; color:${p.punch_direction === 'IN' ? '#059669' : '#dc2626'};">[${esc(p.punch_direction)}]</span>
+                        via <em>${esc(p.source)}</em> • ${new Date(p.punched_at).toLocaleString('en-IN')}
+                      </div>`
+                    )
+                    .join('')}
+                </div>`
+              : ''
+          }
         </div>
 
         <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(460px, 1fr)); gap:16px;">
@@ -2319,6 +2422,31 @@
     setHrMonth(monthKey) {
       this.hrMonth = monthKey;
       this.renderHrPanel();
+    },
+
+    async saveBiometricId(empId) {
+      try {
+        const bioId = document.getElementById(`bio_id_${empId}`)?.value?.trim() || '';
+        await this.api('biometric-map-employee', 'POST', { employeeId: empId, biometricUserId: bioId });
+        alert('Biometric Machine ID saved!');
+        await this.ensureLoaded(true);
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    async triggerBioTap(empId, direction) {
+      try {
+        await this.api('biometric-punch', 'POST', {
+          employeeId: empId,
+          direction,
+          source: 'BIOMETRIC_THUMB',
+          deviceName: 'Admin Manual / Biometric Tap',
+        });
+        await this.ensureLoaded(true);
+      } catch (err) {
+        alert(err.message);
+      }
     },
 
     setHrStar(empId, stars) {

@@ -37,3 +37,4 @@ drop policy if exists "Authenticated can read biometric_punches" on public.biome
 create policy "Authenticated can read biometric_punches"
   on public.biometric_punches for select to authenticated
   using (true);
+

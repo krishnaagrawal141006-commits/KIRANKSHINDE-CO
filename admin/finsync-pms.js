@@ -53,7 +53,7 @@
     error: null,
     rolePreview: 'admin',
     board: {
-      viewMode: 'kanban',
+      viewMode: 'table',
       search: '',
       dept: 'all',
       assignee: 'all',
@@ -648,9 +648,9 @@
             <input type="checkbox" ${this.board.includeBilled ? 'checked' : ''} onchange="FinSyncPMS.setFilter('includeBilled', this.checked)"> Include Billed History
           </label>
           <div style="margin-left:auto; display:flex; gap:6px; flex-wrap:wrap;">
-            <button type="button" class="pms-tab-pill ${this.board.viewMode === 'kanban' ? 'active' : ''}" onclick="FinSyncPMS.setFilter('viewMode', 'kanban')">Active Kanban (${activeTasks.length})</button>
             <button type="button" class="pms-tab-pill ${this.board.viewMode === 'table' ? 'active' : ''}" onclick="FinSyncPMS.setFilter('viewMode', 'table')">Active Table (${activeTasks.length})</button>
             <button type="button" class="pms-tab-pill ${this.board.viewMode === 'completed' ? 'active' : ''}" style="${this.board.viewMode === 'completed' ? 'background:#059669; color:#fff;' : ''}" onclick="FinSyncPMS.setFilter('viewMode', 'completed')">Completed Tasks (${completedTasks.length})</button>
+            <button type="button" class="pms-tab-pill ${this.board.viewMode === 'kanban' ? 'active' : ''}" onclick="FinSyncPMS.setFilter('viewMode', 'kanban')">Active Kanban (${activeTasks.length})</button>
           </div>
         </div>
       `;
@@ -1309,18 +1309,37 @@
       const badge = document.getElementById('pmsSwExpiredBadge');
       const btn = document.getElementById('pmsSwStartPauseBtn');
       const minsInp = document.getElementById('pmsProgMins');
+      const otpBox = document.getElementById('pmsManualOtpBox');
+      const manualBtn = document.getElementById('pmsManualToggleBtn');
+      const manualMode = Boolean(this.progressDraft?.manualMode);
+
       if (disp) disp.textContent = this.formatSwHms(sec);
       if (badge) badge.style.display = sw.expired ? 'inline-block' : 'none';
       if (sw.expired && minsInp) {
         minsInp.value = '480';
-        this.validateProgressBtn();
+        this.progressDraft.appliedFromStopwatch = true;
       }
       if (btn) {
-        btn.disabled = Boolean(sw.expired);
+        btn.disabled = Boolean(sw.expired) || manualMode;
         btn.innerHTML = sw.running
           ? '<i class="fa-solid fa-pause"></i> Pause'
           : '<i class="fa-solid fa-play"></i> Start';
       }
+      if (minsInp) {
+        minsInp.readOnly = !manualMode;
+        minsInp.style.background = manualMode ? '#fff' : '#f1f5f9';
+      }
+      document.querySelectorAll('.pms-preset-btn').forEach((b) => {
+        b.disabled = !manualMode;
+        b.style.opacity = manualMode ? '1' : '0.45';
+      });
+      if (otpBox) otpBox.style.display = manualMode ? 'grid' : 'none';
+      if (manualBtn) {
+        manualBtn.innerHTML = manualMode
+          ? '<i class="fa-solid fa-stopwatch"></i> Back to Stopwatch'
+          : '<i class="fa-solid fa-lock"></i> Forgot Timer / Manual Entry (OTP)';
+      }
+      this.validateProgressBtn();
     },
 
     toggleAdminStopwatch() {
@@ -1346,8 +1365,59 @@
       const mins = Math.max(1, Math.min(480, Math.round(total / 60)));
       const inp = document.getElementById('pmsProgMins');
       if (inp) inp.value = String(mins);
+      this.progressDraft.appliedFromStopwatch = true;
       this.renderAdminSwUi();
-      this.validateProgressBtn();
+    },
+
+    toggleAdminManualMode() {
+      if (!this.progressDraft) return;
+      this.progressDraft.manualMode = !this.progressDraft.manualMode;
+      const inp = document.getElementById('pmsProgMins');
+      if (this.progressDraft.manualMode && inp && !inp.value) inp.value = '30';
+      this.renderAdminSwUi();
+    },
+
+    async requestAdminManualOtp() {
+      const taskId = this.progressDraft?.taskId;
+      const requestedMinutes = Number(document.getElementById('pmsProgMins')?.value || 30);
+      const msgEl = document.getElementById('pmsOtpStatusMsg');
+      if (!taskId || requestedMinutes <= 0) return alert('Enter valid minutes first.');
+      if (msgEl) msgEl.textContent = 'Generating 6-digit CA OTP...';
+      try {
+        const res = await this.api('request-time-otp', 'POST', { clientTaskId: taskId, requestedMinutes });
+        this.progressDraft.otpChallengeId = res.challengeId;
+        if (msgEl) {
+          msgEl.style.color = '#047857';
+          msgEl.textContent = `OTP sent to CA email & Live OTP Bar (${res.activeOtp ? `Code: ${res.activeOtp}` : 'Check CA Admin OTP Bar'}).`;
+        }
+        await this.ensureLoaded(true);
+      } catch (err) {
+        if (msgEl) { msgEl.style.color = '#b91c1c'; msgEl.textContent = err.message; }
+      }
+    },
+
+    async verifyAdminManualOtp() {
+      const otpCode = String(document.getElementById('pmsManualOtpInput')?.value || '').trim();
+      const msgEl = document.getElementById('pmsOtpStatusMsg');
+      if (!this.progressDraft?.otpChallengeId || otpCode.length !== 6) {
+        return alert('Request OTP first and enter the 6-digit code.');
+      }
+      try {
+        const res = await this.api('verify-time-otp', 'POST', {
+          challengeId: this.progressDraft.otpChallengeId,
+          otpCode,
+          clientTaskId: this.progressDraft.taskId,
+        });
+        this.progressDraft.otpVerified = true;
+        this.progressDraft.otpApprovalToken = res.otpApprovalToken;
+        if (msgEl) {
+          msgEl.style.color = '#047857';
+          msgEl.textContent = '✓ CA OTP Verified! You can now Save Progress.';
+        }
+        this.validateProgressBtn();
+      } catch (err) {
+        if (msgEl) { msgEl.style.color = '#b91c1c'; msgEl.textContent = err.message; }
+      }
     },
 
     openProgressModal(taskId) {
@@ -1355,16 +1425,25 @@
       if (!task) return;
       const overlay = document.getElementById('pmsOverlayRoot');
       if (!overlay) return;
-      this.progressDraft = { taskId, status: task.status, mins: 30 };
       const sw = this.loadAdminSw(taskId);
-      const preMins = sw.expired ? 480 : 30;
+      const preMins = sw.expired ? 480 : (sw.elapsedSec > 0 && !sw.running ? Math.max(1, Math.round(sw.elapsedSec / 60)) : '');
+      this.progressDraft = {
+        taskId,
+        status: task.status,
+        mins: Number(preMins || 0),
+        appliedFromStopwatch: Boolean(preMins),
+        manualMode: false,
+        otpChallengeId: null,
+        otpVerified: false,
+        otpApprovalToken: null,
+      };
 
       overlay.innerHTML = `
         <div class="admin-modal-overlay active" style="z-index:12000;">
-          <div class="admin-modal" style="max-width:540px; width:95%;">
+          <div class="admin-modal" style="max-width:560px; width:95%;">
             <div class="modal-header">
               <div>
-                <h3 style="margin:0;">Update Progress (Mandatory Time &amp; Remark)</h3>
+                <h3 style="margin:0;">Update Progress (Mandatory Stopwatch / CA OTP)</h3>
                 <small style="color:#64748b;">${esc(task.client_name)} — ${esc(task.task_name)}</small>
               </div>
               <button type="button" class="modal-close-btn" onclick="FinSyncPMS.closeOverlay()">&times;</button>
@@ -1377,7 +1456,7 @@
                 </select>
               </div>
               <div class="form-group-admin">
-                <label class="form-label-admin">Live Task Stopwatch (Max 8h Cap) &amp; Time Spent (Minutes)</label>
+                <label class="form-label-admin">Live Task Stopwatch (Compulsory • Max 8h Cap)</label>
                 <div style="margin:6px 0 8px; padding:10px 12px; border:1px solid #cbd5e1; border-radius:10px; background:#f8fafc; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
                   <div style="display:flex; align-items:center; gap:8px;">
                     <span id="pmsSwDisplay" style="font-family:ui-monospace,monospace; font-size:1.1rem; font-weight:800; color:#0f172a;">00:00:00</span>
@@ -1390,13 +1469,27 @@
                     <button type="button" class="btn-admin btn-admin-outline" style="padding:5px 11px; font-size:0.75rem;" onclick="FinSyncPMS.stopAndApplyAdminStopwatch()">
                       <i class="fa-solid fa-check"></i> Stop &amp; Apply
                     </button>
+                    <button type="button" id="pmsManualToggleBtn" class="btn-admin btn-admin-outline" style="padding:5px 10px; font-size:0.74rem;" onclick="FinSyncPMS.toggleAdminManualMode()">
+                      <i class="fa-solid fa-lock"></i> Forgot Timer / Manual Entry (OTP)
+                    </button>
                   </div>
                 </div>
                 <div class="pms-preset-row">
                   ${TIME_PRESETS.map(
-                    (m) => `<button type="button" class="pms-preset-btn ${m === 30 ? 'active' : ''}" onclick="FinSyncPMS.pickTimePreset(${m}, this)">${m === 60 ? '1 hr' : `${m}m`}</button>`
+                    (m) => `<button type="button" class="pms-preset-btn" onclick="FinSyncPMS.pickTimePreset(${m}, this)">+${m === 60 ? '1 hr' : `${m}m`}</button>`
                   ).join('')}
-                  <input type="number" id="pmsProgMins" min="1" max="1440" value="${preMins}" class="form-input-admin" style="width:95px;" oninput="FinSyncPMS.validateProgressBtn()">
+                  <input type="number" id="pmsProgMins" min="1" max="480" value="${esc(preMins)}" placeholder="Run stopwatch" class="form-input-admin" style="width:125px;" oninput="FinSyncPMS.validateProgressBtn()">
+                </div>
+                <div id="pmsManualOtpBox" style="display:none; margin-top:10px; padding:12px; border:1px solid #fcd34d; background:#fffbeb; border-radius:10px; gap:8px;">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <strong style="font-size:0.78rem; color:#92400e;"><i class="fa-solid fa-shield-halved"></i> CA Admin OTP Required for Custom/Manual Time</strong>
+                    <button type="button" class="btn-admin btn-admin-primary" style="padding:5px 10px; font-size:0.74rem; background:#b45309;" onclick="FinSyncPMS.requestAdminManualOtp()">Request OTP</button>
+                  </div>
+                  <div style="display:flex; gap:8px; align-items:center;">
+                    <input type="text" id="pmsManualOtpInput" class="form-input-admin" maxlength="6" placeholder="Enter 6-digit CA OTP" style="letter-spacing:3px; font-weight:700;">
+                    <button type="button" class="btn-admin btn-admin-primary" style="padding:8px 14px; font-size:0.78rem; white-space:nowrap;" onclick="FinSyncPMS.verifyAdminManualOtp()">Verify OTP</button>
+                  </div>
+                  <div id="pmsOtpStatusMsg" style="font-size:0.74rem; color:#78350f;">Request OTP — code goes to CA Admin &amp; CA Email. Submit unlocks after OTP verification.</div>
                 </div>
               </div>
               <div class="form-group-admin">
@@ -1417,6 +1510,7 @@
     },
 
     pickTimePreset(mins, btn) {
+      if (!this.progressDraft?.manualMode) return;
       const inp = document.getElementById('pmsProgMins');
       if (inp) inp.value = String(mins);
       document.querySelectorAll('.pms-preset-btn').forEach((b) => b.classList.remove('active'));
@@ -1428,22 +1522,40 @@
       const mins = Number(document.getElementById('pmsProgMins')?.value || 0);
       const remark = String(document.getElementById('pmsProgRemark')?.value || '').trim();
       const btn = document.getElementById('pmsProgSubmitBtn');
-      if (btn) btn.disabled = !(mins > 0 && remark.length > 0);
+      const d = this.progressDraft || {};
+      const timeAllowed = d.manualMode ? Boolean(d.otpVerified) : Boolean(d.appliedFromStopwatch);
+      if (btn) {
+        btn.disabled = !(mins > 0 && remark.length > 0 && timeAllowed);
+        if (d.manualMode && !d.otpVerified) {
+          btn.textContent = 'Verify CA OTP to Save';
+        } else {
+          btn.textContent = 'Save Progress';
+        }
+      }
     },
 
     async submitProgress(e) {
       e.preventDefault();
+      const d = this.progressDraft || {};
+      if (d.manualMode && !d.otpVerified) {
+        return alert('Verify CA OTP before saving custom/manual time.');
+      }
+      if (!d.manualMode && !d.appliedFromStopwatch) {
+        return alert('Run Stopwatch and click "Stop & Apply" first, or use "Forgot Timer / Manual Entry (OTP)".');
+      }
       const status = document.getElementById('pmsProgStatus')?.value;
       const timeSpentMinutes = Number(document.getElementById('pmsProgMins')?.value || 0);
       const remark = String(document.getElementById('pmsProgRemark')?.value || '').trim();
       try {
         await this.api('update-progress', 'POST', {
-          clientTaskId: this.progressDraft.taskId,
+          clientTaskId: d.taskId,
           status,
           timeSpentMinutes,
           remark,
+          entryType: d.manualMode ? 'MANUAL_OTP_VERIFIED' : 'STOPWATCH',
+          otpApprovalToken: d.otpApprovalToken || undefined,
         });
-        try { localStorage.removeItem(this.getAdminSwKey(this.progressDraft.taskId)); } catch {}
+        try { localStorage.removeItem(this.getAdminSwKey(d.taskId)); } catch {}
         this.closeOverlay();
         await this.ensureLoaded(true);
       } catch (err) {

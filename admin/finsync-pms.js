@@ -503,6 +503,9 @@
                   </button>`
                 : ''
             }
+            <button type="button" class="btn-admin btn-admin-outline" style="border-color:#10b981; color:#047857;" onclick="FinSyncPMS.openExcelImporterModal()">
+              <i class="fa-solid fa-file-excel"></i> Import Excel Sheets
+            </button>
             <button type="button" class="btn-admin btn-admin-outline" onclick="FinSyncPMS.syncUpcomingAlerts()">
               <i class="fa-solid fa-bell"></i> Sync Upcoming Alerts (${(this.state.upcomingDueAlerts || []).length})
             </button>
@@ -545,6 +548,87 @@
               </div>`
             : ''
         }
+
+        ${(() => {
+          const totalCount = allTasks.length || 1;
+          const doneCount = allTasks.filter((t) => t.status === 'Completed').length;
+          const donePct = Math.round((doneCount / totalCount) * 100);
+          const todayMs = new Date(`${todayIso}T00:00:00Z`).getTime();
+          let overdueCnt = 0;
+          let due3Cnt = 0;
+          let due7Cnt = 0;
+          let safeCnt = 0;
+          for (const t of allTasks) {
+            if (t.status === 'Completed') continue;
+            if (!t.due_date) { safeCnt++; continue; }
+            const dLeft = Math.round((new Date(`${String(t.due_date).slice(0, 10)}T00:00:00Z`).getTime() - todayMs) / 86400000);
+            if (dLeft < 0) overdueCnt++;
+            else if (dLeft <= 3) due3Cnt++;
+            else if (dLeft <= 7) due7Cnt++;
+            else safeCnt++;
+          }
+          const invList = this.state.invoices || [];
+          const paidAmt = invList.filter((i) => i.settlement_status === 'settled' || i.status === 'Paid').reduce((s, i) => s + Number(i.total || i.amount || 0), 0);
+          const unpaidAmt = invList.filter((i) => !(i.settlement_status === 'settled' || i.status === 'Paid')).reduce((s, i) => s + Number(i.total || i.amount || 0), 0);
+          const deptBars = depts.slice(0, 4).map((d) => {
+            const dTasks = allTasks.filter((t) => t.department_name === d);
+            const dDone = dTasks.filter((t) => t.status === 'Completed').length;
+            const pct = dTasks.length ? Math.round((dDone / dTasks.length) * 100) : 0;
+            return { dept: d, total: dTasks.length, done: dDone, pct };
+          });
+          return `
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:12px; margin-bottom:14px;">
+              <div style="background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:12px 14px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                  <span style="font-size:0.74rem; font-weight:800; color:#475569; text-transform:uppercase;">Monthly Work Progress</span>
+                  <strong style="font-size:0.9rem; color:#059669;">${donePct}% Done (${doneCount}/${allTasks.length})</strong>
+                </div>
+                <div style="height:8px; background:#e2e8f0; border-radius:999px; overflow:hidden; margin-bottom:8px;">
+                  <div style="height:100%; width:${donePct}%; background:linear-gradient(90deg,#10b981,#059669);"></div>
+                </div>
+                <div style="display:flex; flex-direction:column; gap:4px;">
+                  ${deptBars
+                    .map(
+                      (b) => `<div style="display:flex; align-items:center; gap:6px; font-size:0.7rem;">
+                        <span style="width:110px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#334155;">${esc(b.dept)}</span>
+                        <div style="flex:1; height:6px; background:#f1f5f9; border-radius:999px; overflow:hidden;"><div style="height:100%; width:${b.pct}%; background:#2563eb;"></div></div>
+                        <span style="width:34px; text-align:right; font-weight:700; color:#0f172a;">${b.pct}%</span>
+                      </div>`
+                    )
+                    .join('')}
+                </div>
+              </div>
+
+              <div style="background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:12px 14px;">
+                <div style="font-size:0.74rem; font-weight:800; color:#475569; text-transform:uppercase; margin-bottom:8px;">Days Left Urgency Breakdown</div>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+                  <div style="background:#fef2f2; border:1px solid #fecaca; border-radius:8px; padding:6px 8px;"><div style="font-size:0.68rem; color:#b91c1c; font-weight:700;">OVERDUE</div><strong style="font-size:1.05rem; color:#991b1b;">${overdueCnt}</strong></div>
+                  <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:6px 8px;"><div style="font-size:0.68rem; color:#b45309; font-weight:700;">DUE ≤ 3 DAYS</div><strong style="font-size:1.05rem; color:#92400e;">${due3Cnt}</strong></div>
+                  <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:6px 8px;"><div style="font-size:0.68rem; color:#1d4ed8; font-weight:700;">DUE ≤ 7 DAYS</div><strong style="font-size:1.05rem; color:#1e40af;">${due7Cnt}</strong></div>
+                  <div style="background:#ecfdf5; border:1px solid #a7f3d0; border-radius:8px; padding:6px 8px;"><div style="font-size:0.68rem; color:#047857; font-weight:700;">SAFE (&gt;7D)</div><strong style="font-size:1.05rem; color:#065f46;">${safeCnt}</strong></div>
+                </div>
+              </div>
+
+              <div style="background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:12px 14px;">
+                <div style="font-size:0.74rem; font-weight:800; color:#475569; text-transform:uppercase; margin-bottom:8px;">Monthly Income &amp; Billing Status</div>
+                <div style="display:flex; flex-direction:column; gap:8px;">
+                  <div style="display:flex; justify-content:space-between; font-size:0.82rem;">
+                    <span style="color:#047857; font-weight:700;">Collected / Paid:</span>
+                    <strong style="color:#059669;">₹ ${paidAmt.toLocaleString('en-IN')}</strong>
+                  </div>
+                  <div style="display:flex; justify-content:space-between; font-size:0.82rem;">
+                    <span style="color:#b45309; font-weight:700;">Unpaid Invoices:</span>
+                    <strong style="color:#d97706;">₹ ${unpaidAmt.toLocaleString('en-IN')}</strong>
+                  </div>
+                  <div style="display:flex; justify-content:space-between; font-size:0.82rem; border-top:1px dashed #e2e8f0; padding-top:6px;">
+                    <span style="color:#475569; font-weight:700;">Ready to Bill Tasks:</span>
+                    <strong style="color:#0f172a;">${allTasks.filter((t) => t.status === 'Completed' && t.billing_status === 'unbilled').length} tasks</strong>
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+        })()}
 
         <div class="pms-filters-bar">
           <input type="text" class="form-input-admin" style="max-width:240px;" placeholder="Search client, service, remark..."
@@ -681,14 +765,32 @@
                         <td><span class="pms-badge">${esc(t.status)}</span></td>
                         <td>${esc(t.assignee_name)}</td>
                         <td><strong>${formatMins(t.time_spent_minutes)}</strong></td>
-                        <td>${esc(t.due_date || '-')}<div style="font-size:0.7rem; color:#64748b;">${esc(t.period_label || '')}</div></td>
+                        <td>
+                          ${esc(t.due_date || '-')}
+                          <div style="font-size:0.7rem; color:#64748b;">${esc(t.period_label || '')}</div>
+                          ${(() => {
+                            if (t.status === 'Completed' || !t.due_date) return '';
+                            const dLeft = Math.round((new Date(`${String(t.due_date).slice(0, 10)}T00:00:00Z`).getTime() - new Date(`${todayIso}T00:00:00Z`).getTime()) / 86400000);
+                            if (dLeft < 0) return `<span class="pms-badge" style="background:#fee2e2; color:#b91c1c; font-size:0.65rem;">OVERDUE ${Math.abs(dLeft)}d</span>`;
+                            if (dLeft === 0) return `<span class="pms-badge" style="background:#fef3c7; color:#b45309; font-size:0.65rem;">DUE TODAY</span>`;
+                            if (dLeft <= 7) return `<span class="pms-badge" style="background:#dbeafe; color:#1d4ed8; font-size:0.65rem;">IN ${dLeft}d</span>`;
+                            return '';
+                          })()}
+                        </td>
                         <td>
                           <button type="button" class="btn-admin btn-admin-outline" style="padding:4px 8px; font-size:0.73rem;" onclick="FinSyncPMS.openHelpDrawer('${esc(t.id)}')">
                             View SOP (${(t.sop_steps || []).length})
                           </button>
                         </td>
                         <td>
-                          <div style="display:flex; gap:5px;">
+                          <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                            ${
+                              t.status === 'Completed' && t.billing_status !== 'billed'
+                                ? `<button type="button" class="btn-admin" style="padding:4px 9px; font-size:0.72rem; background:#059669; color:#fff;" onclick="FinSyncPMS.goToBillingForClient('${esc(t.client_id)}', '${esc(t.id)}')">
+                                    <i class="fa-solid fa-file-invoice-dollar"></i> Bill Now →
+                                  </button>`
+                                : ''
+                            }
                             ${
                               isAdminActor && this.rolePreview === 'admin'
                                 ? `<button type="button" class="btn-admin btn-admin-outline" style="padding:4px 8px; font-size:0.72rem; border-color:#c4b5fd; color:#5b21b6;" onclick="FinSyncPMS.openSplitTaskModal('${esc(t.id)}')">
@@ -1672,8 +1774,11 @@
         </div>
 
         <div class="pms-table-wrap">
-          <div style="padding:14px 16px; border-bottom:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center;">
+          <div style="padding:14px 16px; border-bottom:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
             <h3 style="margin:0; font-size:0.98rem;">Invoices &amp; OTP-Gated Settlement Register (${invoices.length})</h3>
+            <button type="button" class="btn-admin btn-admin-outline" style="font-size:0.76rem;" onclick="FinSyncPMS.openFirmSettingsTab()">
+              <i class="fa-solid fa-sliders"></i> Billing &amp; Firm Settings
+            </button>
           </div>
           <table class="pms-table">
             <thead>
@@ -1717,6 +1822,9 @@
                         </td>
                         <td>
                           <div style="display:flex; flex-wrap:wrap; gap:5px;">
+                            <button type="button" class="btn-admin btn-admin-outline" style="padding:4px 8px; font-size:0.72rem; border-color:#16a34a; color:#15803d;" onclick="FinSyncPMS.sendInvoiceWaAndEmail('${esc(inv.id)}')">
+                              <i class="fa-brands fa-whatsapp"></i> + Email
+                            </button>
                             ${
                               inv.invoice_type === 'proforma' && inv.status !== 'Converted to Final'
                                 ? `<button type="button" class="btn-admin btn-admin-primary" style="padding:4px 8px; font-size:0.72rem;" onclick="FinSyncPMS.convertProforma('${esc(inv.id)}')">Convert -> Final</button>`
@@ -1745,6 +1853,270 @@
       this.billing.selectedClientId = cid;
       this.billing.selectedTaskIds = {};
       this.renderBilling();
+    },
+
+    goToBillingForClient(cid, tid) {
+      this.billing.selectedClientId = cid;
+      this.billing.selectedTaskIds = tid ? { [tid]: true } : {};
+      document.querySelector('[data-target="tab-pms-billing"]')?.click();
+      this.renderBilling();
+    },
+
+    openFirmSettingsTab() {
+      document.querySelector('[data-target="tab-pms-settings"]')?.click();
+      this.renderSettings();
+    },
+
+    async sendInvoiceWaAndEmail(invId) {
+      const inv = (this.state?.invoices || []).find((i) => i.id === invId);
+      if (!inv) return;
+      const client = (this.state?.clients || []).find((c) => c.id === inv.client_id) || {};
+      const payUrl = buildPayLink(inv.invoice_number, inv.total || inv.amount, inv.client_name, inv.service);
+      const phone = String(client.phone || '').replace(/\D/g, '');
+      const email = String(client.email || '').trim();
+
+      if (phone) {
+        const waText = `Namaste ${inv.client_name} ji,\nYour invoice *${inv.invoice_number}* for *${inv.service}* (₹${Number(inv.total || inv.amount || 0).toFixed(2)}) is ready.\nPay / View online: ${payUrl}\n— ${inv.billing_entity_name || 'Kiran K. Shinde & Co.'}`;
+        window.open(`https://wa.me/${phone.length === 10 ? '91' + phone : phone}?text=${encodeURIComponent(waText)}`, '_blank', 'noopener');
+      }
+      try {
+        const mailRes = await this.api('send-invoice-email', 'POST', {
+          invoiceId: inv.id,
+          email,
+          clientName: inv.client_name,
+          invoiceNumber: inv.invoice_number,
+          total: inv.total || inv.amount,
+          service: inv.service,
+          payUrl,
+          billingEntityName: inv.billing_entity_name,
+        });
+        if (mailRes.deliveryMode === 'smtp') {
+          alert(`Invoice emailed to ${mailRes.sentTo}${phone ? ' & WhatsApp opened!' : '!'}`);
+        } else if (mailRes.mailtoUrl) {
+          window.open(mailRes.mailtoUrl, '_blank', 'noopener');
+        }
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+
+    openExcelImporterModal() {
+      const overlay = document.getElementById('pmsOverlayRoot');
+      if (!overlay) return;
+      this.excelImport = {
+        fileName: '',
+        sheets: {},
+        selectedSheets: {},
+        allSheets: true,
+        allCols: true,
+        selectedCols: {},
+      };
+      overlay.innerHTML = `
+        <div class="admin-modal-overlay active" style="z-index:12000;">
+          <div class="admin-modal" style="max-width:860px; width:96%; max-height:90vh; overflow:auto;">
+            <div class="modal-header">
+              <div>
+                <h3 style="margin:0;"><i class="fa-solid fa-file-excel" style="color:#059669;"></i> Excel Multi-Table &amp; Column Importer</h3>
+                <small style="color:#64748b;">Upload client Excel (.xlsx / .xls / .csv) — select All Tables/Columns or tick specific ones to preview &amp; import.</small>
+              </div>
+              <button type="button" class="modal-close-btn" onclick="FinSyncPMS.closeOverlay()">&times;</button>
+            </div>
+            <div style="margin-bottom:12px;">
+              <input type="file" id="pmsExcelInput" accept=".xlsx,.xls,.csv" class="form-input-admin" onchange="FinSyncPMS.handleExcelFileSelect(this)">
+            </div>
+            <div id="pmsExcelBody">
+              <div style="padding:24px; text-align:center; color:#64748b; border:1px dashed #cbd5e1; border-radius:12px;">Choose an Excel workbook above to detect all sheets, tables &amp; columns.</div>
+            </div>
+          </div>
+        </div>
+      `;
+    },
+
+    handleExcelFileSelect(inputEl) {
+      const file = inputEl?.files?.[0];
+      if (!file || typeof XLSX === 'undefined') {
+        return alert('Excel parser (XLSX) not ready or no file selected.');
+      }
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          const wb = XLSX.read(new Uint8Array(ev.target.result), { type: 'array' });
+          const sheets = {};
+          const selectedSheets = {};
+          const selectedCols = {};
+          wb.SheetNames.forEach((name) => {
+            const rows = XLSX.utils.sheet_to_json(wb.Sheets[name], { defval: '' });
+            if (rows.length) {
+              sheets[name] = rows;
+              selectedSheets[name] = true;
+              Object.keys(rows[0] || {}).forEach((col) => {
+                selectedCols[col] = true;
+              });
+            }
+          });
+          this.excelImport = {
+            fileName: file.name,
+            sheets,
+            selectedSheets,
+            allSheets: true,
+            allCols: true,
+            selectedCols,
+          };
+          this.renderExcelImporterBody();
+        } catch (err) {
+          alert(`Excel parse error: ${err.message}`);
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    },
+
+    toggleAllExcelSheets(checked) {
+      const st = this.excelImport;
+      if (!st) return;
+      st.allSheets = checked;
+      Object.keys(st.sheets).forEach((s) => { st.selectedSheets[s] = checked; });
+      this.renderExcelImporterBody();
+    },
+
+    toggleSingleExcelSheet(name, checked) {
+      const st = this.excelImport;
+      if (!st) return;
+      st.selectedSheets[name] = checked;
+      st.allSheets = Object.keys(st.sheets).every((s) => st.selectedSheets[s]);
+      this.renderExcelImporterBody();
+    },
+
+    toggleAllExcelCols(checked) {
+      const st = this.excelImport;
+      if (!st) return;
+      st.allCols = checked;
+      Object.keys(st.selectedCols).forEach((c) => { st.selectedCols[c] = checked; });
+      this.renderExcelImporterBody();
+    },
+
+    toggleSingleExcelCol(col, checked) {
+      const st = this.excelImport;
+      if (!st) return;
+      st.selectedCols[col] = checked;
+      st.allCols = Object.keys(st.selectedCols).every((c) => st.selectedCols[c]);
+      this.renderExcelImporterBody();
+    },
+
+    renderExcelImporterBody() {
+      const body = document.getElementById('pmsExcelBody');
+      const st = this.excelImport;
+      if (!body || !st) return;
+      const sheetNames = Object.keys(st.sheets);
+      if (!sheetNames.length) {
+        body.innerHTML = `<div style="padding:18px; color:#b91c1c;">No non-empty tables found in ${esc(st.fileName)}.</div>`;
+        return;
+      }
+      const activeSheets = sheetNames.filter((s) => st.selectedSheets[s]);
+      const allCols = Object.keys(st.selectedCols);
+      const activeCols = allCols.filter((c) => st.selectedCols[c]);
+      const combinedRows = activeSheets.flatMap((s) => st.sheets[s].map((r) => ({ __sheet: s, ...r })));
+
+      body.innerHTML = `
+        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px; margin-bottom:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+            <strong style="font-size:0.84rem;">1. Select Tables / Sheets (${activeSheets.length}/${sheetNames.length})</strong>
+            <label style="font-size:0.78rem; font-weight:700; cursor:pointer;">
+              <input type="checkbox" ${st.allSheets ? 'checked' : ''} onchange="FinSyncPMS.toggleAllExcelSheets(this.checked)"> All Tables
+            </label>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:8px;">
+            ${sheetNames
+              .map(
+                (s) => `<label style="font-size:0.76rem; background:#fff; border:1px solid #cbd5e1; padding:4px 9px; border-radius:8px; cursor:pointer;">
+                  <input type="checkbox" ${st.selectedSheets[s] ? 'checked' : ''} onchange="FinSyncPMS.toggleSingleExcelSheet('${esc(s)}', this.checked)"> ${esc(s)} (${st.sheets[s].length})
+                </label>`
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px; margin-bottom:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+            <strong style="font-size:0.84rem;">2. Select Columns (${activeCols.length}/${allCols.length})</strong>
+            <label style="font-size:0.78rem; font-weight:700; cursor:pointer;">
+              <input type="checkbox" ${st.allCols ? 'checked' : ''} onchange="FinSyncPMS.toggleAllExcelCols(this.checked)"> All Columns
+            </label>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:6px; max-height:110px; overflow:auto;">
+            ${allCols
+              .map(
+                (c) => `<label style="font-size:0.74rem; background:#fff; border:1px solid #cbd5e1; padding:3px 8px; border-radius:6px; cursor:pointer;">
+                  <input type="checkbox" ${st.selectedCols[c] ? 'checked' : ''} onchange="FinSyncPMS.toggleSingleExcelCol('${esc(c)}', this.checked)"> ${esc(c)}
+                </label>`
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <div style="max-height:220px; overflow:auto; border:1px solid #e2e8f0; border-radius:10px; margin-bottom:12px;">
+          <table class="pms-table">
+            <thead>
+              <tr>
+                <th>Sheet</th>
+                ${activeCols.map((c) => `<th>${esc(c)}</th>`).join('')}
+              </tr>
+            </thead>
+            <tbody>
+              ${combinedRows
+                .slice(0, 25)
+                .map(
+                  (r) => `<tr>
+                    <td><span class="pms-badge">${esc(r.__sheet)}</span></td>
+                    ${activeCols.map((c) => `<td>${esc(r[c] ?? '')}</td>`).join('')}
+                  </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+          <span style="font-size:0.78rem; color:#475569;">Showing preview of <strong>${combinedRows.length}</strong> selected row(s).</span>
+          <div style="display:flex; gap:8px;">
+            <button type="button" class="btn-admin btn-admin-outline" onclick="FinSyncPMS.closeOverlay()">Cancel</button>
+            <button type="button" class="btn-admin btn-admin-primary" style="background:#059669;" onclick="FinSyncPMS.submitExcelImport()">
+              <i class="fa-solid fa-cloud-arrow-up"></i> Import ${combinedRows.length} Rows to Clients
+            </button>
+          </div>
+        </div>
+      `;
+    },
+
+    async submitExcelImport() {
+      const st = this.excelImport;
+      if (!st) return;
+      const activeSheets = Object.keys(st.sheets).filter((s) => st.selectedSheets[s]);
+      const activeCols = Object.keys(st.selectedCols).filter((c) => st.selectedCols[c]);
+      const rows = activeSheets.flatMap((s) =>
+        st.sheets[s].map((raw) => {
+          const picked = {};
+          activeCols.forEach((c) => { picked[c] = raw[c]; });
+          const findVal = (rx) => {
+            const k = Object.keys(picked).find((col) => rx.test(col));
+            return k ? picked[k] : '';
+          };
+          return {
+            clientName: findVal(/client|party|name|firm|company/i) || Object.values(picked)[0] || '',
+            phone: findVal(/phone|mobile|whatsapp|contact/i),
+            email: findVal(/email|mail/i),
+            gstin: findVal(/gst/i),
+            entity: s,
+          };
+        })
+      );
+      try {
+        const res = await this.api('bulk-import-excel', 'POST', { rows });
+        alert(`Excel Import Complete! Added ${res.createdClients} new client(s), skipped ${res.skipped} existing/blank.`);
+        this.closeOverlay();
+        await this.ensureLoaded(true);
+      } catch (err) {
+        alert(err.message);
+      }
     },
 
     toggleBillTask(tid, checked) {

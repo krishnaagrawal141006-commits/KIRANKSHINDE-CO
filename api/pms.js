@@ -1830,6 +1830,93 @@ module.exports = async function handler(req, res) {
       return res.status(200).json({ employee: Array.isArray(updated) ? updated[0] : updated });
     }
 
+    if (action === 'send-invoice-email' && req.method === 'POST') {
+      const toEmail = String(body.email || '').trim();
+      const clientName = String(body.clientName || 'Valued Client').trim();
+      const invoiceNumber = String(body.invoiceNumber || 'Invoice').trim();
+      const total = Number(body.total || 0).toFixed(2);
+      const service = String(body.service || 'Professional CA Services').trim();
+      const payUrl = String(body.payUrl || '').trim();
+      const entityName = String(body.billingEntityName || 'Kiran K. Shinde & Co.').trim();
+
+      const subject = `Invoice ${invoiceNumber} — ₹${total} | ${entityName}`;
+      const plainText = `Dear ${clientName},\n\nPlease find your invoice details from ${entityName}:\nInvoice #: ${invoiceNumber}\nService: ${service}\nTotal Amount: ₹${total}\nPay Online: ${payUrl}\n\nThank you,\n${entityName}`;
+      const mailtoUrl = `mailto:${encodeURIComponent(toEmail)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(plainText)}`;
+
+      const smtpPass = process.env.SMTP_PASS || '';
+      const smtpUser = process.env.SMTP_USER || cfg.mailbox;
+      const smtpHost = process.env.SMTP_HOST || 'smtp.zoho.in';
+      const smtpPort = Number(process.env.SMTP_PORT || 465);
+      const smtpSecure = String(process.env.SMTP_SECURE || 'true') === 'true';
+      const smtpFrom = process.env.SMTP_FROM || `"${entityName}" <${cfg.mailbox}>`;
+
+      if (!toEmail || !nodemailer || !smtpPass || smtpPass.includes('your_zoho_app_password')) {
+        return res.status(200).json({ ok: true, deliveryMode: 'mailto_fallback', mailtoUrl });
+      }
+
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpSecure,
+        auth: { user: smtpUser, pass: smtpPass },
+      });
+      await transporter.sendMail({
+        from: smtpFrom,
+        to: toEmail,
+        subject,
+        text: plainText,
+        html: `<div style="font-family:sans-serif;padding:20px;border:1px solid #e2e8f0;border-radius:10px;max-width:560px">
+          <h2 style="margin:0 0 8px;color:#0f172a">${entityName}</h2>
+          <p>Dear <strong>${clientName}</strong>,</p>
+          <p>Your invoice has been generated:</p>
+          <table style="width:100%;border-collapse:collapse;margin:12px 0">
+            <tr><td style="padding:6px;border-bottom:1px solid #e2e8f0">Invoice #</td><td style="padding:6px;border-bottom:1px solid #e2e8f0"><strong>${invoiceNumber}</strong></td></tr>
+            <tr><td style="padding:6px;border-bottom:1px solid #e2e8f0">Services</td><td style="padding:6px;border-bottom:1px solid #e2e8f0">${service}</td></tr>
+            <tr><td style="padding:6px;border-bottom:1px solid #e2e8f0">Total Payable</td><td style="padding:6px;border-bottom:1px solid #e2e8f0"><strong style="color:#059669;font-size:18px">₹ ${total}</strong></td></tr>
+          </table>
+          ${payUrl ? `<p><a href="${payUrl}" style="display:inline-block;background:#0f172a;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:bold">View &amp; Pay Invoice</a></p>` : ''}
+        </div>`,
+      });
+      return res.status(200).json({ ok: true, deliveryMode: 'smtp', sentTo: toEmail });
+    }
+
+    if (action === 'bulk-import-excel' && req.method === 'POST') {
+      const rows = Array.isArray(body.rows) ? body.rows.slice(0, 200) : [];
+      if (!rows.length) return res.status(400).json({ error: 'No rows provided for import' });
+      const existingClients = await sbRest(cfg, 'clients?select=id,name,phone').catch(() => []);
+      const byName = new Map((existingClients || []).map((c) => [String(c.name || '').trim().toLowerCase(), c]));
+      let createdClients = 0;
+      let skipped = 0;
+
+      for (const r of rows) {
+        const name = String(r.clientName || r.name || r.Client || r.Name || '').trim();
+        if (!name) {
+          skipped += 1;
+          continue;
+        }
+        if (byName.has(name.toLowerCase())) {
+          skipped += 1;
+          continue;
+        }
+        const newId = `xls-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+        const clientRow = {
+          id: newId,
+          name,
+          entity: String(r.entity || 'Excel Import').trim(),
+          phone: r.phone ? String(r.phone).trim() : null,
+          email: r.email ? String(r.email).trim() : null,
+          gstin: r.gstin ? String(r.gstin).trim().toUpperCase() : null,
+          state_code: '27',
+          status: 'Active',
+          is_active: true,
+        };
+        await sbRest(cfg, 'clients', { method: 'POST', prefer: 'return=minimal', body: clientRow }).catch(() => null);
+        byName.set(name.toLowerCase(), clientRow);
+        createdClients += 1;
+      }
+      return res.status(200).json({ ok: true, createdClients, skipped, totalReceived: rows.length });
+    }
+
     if (action === 'sop' && req.method === 'PATCH') {
       if (!actor.isAdmin) {
         return res.status(403).json({ error: 'Only Admin can edit Process SOP steps' });

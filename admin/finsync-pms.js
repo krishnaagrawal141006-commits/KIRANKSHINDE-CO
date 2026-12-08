@@ -855,6 +855,10 @@
     closeOverlay() {
       this.drawer.open = false;
       this.vault.playbookModalSheetId = null;
+      if (this.swInterval) {
+        clearInterval(this.swInterval);
+        this.swInterval = null;
+      }
       const root = document.getElementById('pmsOverlayRoot');
       if (root) root.innerHTML = '';
     },
@@ -1256,16 +1260,108 @@
     },
 
     // ================= 3. PROGRESS & NEW ENGAGEMENT MODALS =================
+    getAdminSwKey(taskId) {
+      return `kks_admin_sw_${taskId}`;
+    },
+
+    loadAdminSw(taskId) {
+      try {
+        const raw = JSON.parse(localStorage.getItem(this.getAdminSwKey(taskId)) || 'null');
+        if (raw && typeof raw === 'object') return raw;
+      } catch {}
+      return { elapsedSec: 0, running: false, startedAt: null, expired: false };
+    },
+
+    saveAdminSw(taskId, sw) {
+      try {
+        localStorage.setItem(this.getAdminSwKey(taskId), JSON.stringify(sw));
+      } catch {}
+    },
+
+    computeAdminSwSec(taskId) {
+      const sw = this.loadAdminSw(taskId);
+      let sec = Number(sw.elapsedSec || 0);
+      if (sw.running && sw.startedAt) {
+        sec += Math.max(0, Math.floor((Date.now() - Number(sw.startedAt)) / 1000));
+      }
+      if (sec >= 28800) {
+        sec = 28800;
+        if (!sw.expired || sw.running) {
+          this.saveAdminSw(taskId, { elapsedSec: 28800, running: false, startedAt: null, expired: true });
+        }
+      }
+      return sec;
+    },
+
+    formatSwHms(sec) {
+      const h = String(Math.floor(sec / 3600)).padStart(2, '0');
+      const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      return `${h}:${m}:${s}`;
+    },
+
+    renderAdminSwUi() {
+      const taskId = this.progressDraft?.taskId;
+      if (!taskId) return;
+      const sec = this.computeAdminSwSec(taskId);
+      const sw = this.loadAdminSw(taskId);
+      const disp = document.getElementById('pmsSwDisplay');
+      const badge = document.getElementById('pmsSwExpiredBadge');
+      const btn = document.getElementById('pmsSwStartPauseBtn');
+      const minsInp = document.getElementById('pmsProgMins');
+      if (disp) disp.textContent = this.formatSwHms(sec);
+      if (badge) badge.style.display = sw.expired ? 'inline-block' : 'none';
+      if (sw.expired && minsInp) {
+        minsInp.value = '480';
+        this.validateProgressBtn();
+      }
+      if (btn) {
+        btn.disabled = Boolean(sw.expired);
+        btn.innerHTML = sw.running
+          ? '<i class="fa-solid fa-pause"></i> Pause'
+          : '<i class="fa-solid fa-play"></i> Start';
+      }
+    },
+
+    toggleAdminStopwatch() {
+      const taskId = this.progressDraft?.taskId;
+      if (!taskId) return;
+      const sw = this.loadAdminSw(taskId);
+      if (sw.expired) return;
+      if (sw.running) {
+        const total = this.computeAdminSwSec(taskId);
+        this.saveAdminSw(taskId, { elapsedSec: total, running: false, startedAt: null, expired: total >= 28800 });
+      } else {
+        this.saveAdminSw(taskId, { elapsedSec: Number(sw.elapsedSec || 0), running: true, startedAt: Date.now(), expired: false });
+      }
+      this.renderAdminSwUi();
+    },
+
+    stopAndApplyAdminStopwatch() {
+      const taskId = this.progressDraft?.taskId;
+      if (!taskId) return;
+      const total = this.computeAdminSwSec(taskId);
+      const sw = this.loadAdminSw(taskId);
+      this.saveAdminSw(taskId, { elapsedSec: total, running: false, startedAt: null, expired: Boolean(sw.expired) });
+      const mins = Math.max(1, Math.min(480, Math.round(total / 60)));
+      const inp = document.getElementById('pmsProgMins');
+      if (inp) inp.value = String(mins);
+      this.renderAdminSwUi();
+      this.validateProgressBtn();
+    },
+
     openProgressModal(taskId) {
       const task = (this.state?.clientTasks || []).find((t) => t.id === taskId);
       if (!task) return;
       const overlay = document.getElementById('pmsOverlayRoot');
       if (!overlay) return;
       this.progressDraft = { taskId, status: task.status, mins: 30 };
+      const sw = this.loadAdminSw(taskId);
+      const preMins = sw.expired ? 480 : 30;
 
       overlay.innerHTML = `
         <div class="admin-modal-overlay active" style="z-index:12000;">
-          <div class="admin-modal" style="max-width:520px; width:95%;">
+          <div class="admin-modal" style="max-width:540px; width:95%;">
             <div class="modal-header">
               <div>
                 <h3 style="margin:0;">Update Progress (Mandatory Time &amp; Remark)</h3>
@@ -1281,12 +1377,26 @@
                 </select>
               </div>
               <div class="form-group-admin">
-                <label class="form-label-admin">Time Spent Preset or Custom Minutes</label>
+                <label class="form-label-admin">Live Task Stopwatch (Max 8h Cap) &amp; Time Spent (Minutes)</label>
+                <div style="margin:6px 0 8px; padding:10px 12px; border:1px solid #cbd5e1; border-radius:10px; background:#f8fafc; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
+                  <div style="display:flex; align-items:center; gap:8px;">
+                    <span id="pmsSwDisplay" style="font-family:ui-monospace,monospace; font-size:1.1rem; font-weight:800; color:#0f172a;">00:00:00</span>
+                    <span id="pmsSwExpiredBadge" class="pms-badge" style="display:none; background:#fee2e2; color:#b91c1c; font-size:0.68rem;">Max 8h limit reached (Auto-expired)</span>
+                  </div>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <button type="button" id="pmsSwStartPauseBtn" class="btn-admin btn-admin-primary" style="padding:5px 11px; font-size:0.75rem;" onclick="FinSyncPMS.toggleAdminStopwatch()">
+                      <i class="fa-solid fa-play"></i> Start
+                    </button>
+                    <button type="button" class="btn-admin btn-admin-outline" style="padding:5px 11px; font-size:0.75rem;" onclick="FinSyncPMS.stopAndApplyAdminStopwatch()">
+                      <i class="fa-solid fa-check"></i> Stop &amp; Apply
+                    </button>
+                  </div>
+                </div>
                 <div class="pms-preset-row">
                   ${TIME_PRESETS.map(
                     (m) => `<button type="button" class="pms-preset-btn ${m === 30 ? 'active' : ''}" onclick="FinSyncPMS.pickTimePreset(${m}, this)">${m === 60 ? '1 hr' : `${m}m`}</button>`
                   ).join('')}
-                  <input type="number" id="pmsProgMins" min="1" max="1440" value="30" class="form-input-admin" style="width:95px;" oninput="FinSyncPMS.validateProgressBtn()">
+                  <input type="number" id="pmsProgMins" min="1" max="1440" value="${preMins}" class="form-input-admin" style="width:95px;" oninput="FinSyncPMS.validateProgressBtn()">
                 </div>
               </div>
               <div class="form-group-admin">
@@ -1301,6 +1411,9 @@
           </div>
         </div>
       `;
+      this.renderAdminSwUi();
+      if (this.swInterval) clearInterval(this.swInterval);
+      this.swInterval = setInterval(() => this.renderAdminSwUi(), 1000);
     },
 
     pickTimePreset(mins, btn) {
@@ -1330,6 +1443,7 @@
           timeSpentMinutes,
           remark,
         });
+        try { localStorage.removeItem(this.getAdminSwKey(this.progressDraft.taskId)); } catch {}
         this.closeOverlay();
         await this.ensureLoaded(true);
       } catch (err) {

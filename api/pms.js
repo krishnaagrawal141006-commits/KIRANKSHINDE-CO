@@ -912,55 +912,14 @@ module.exports = async function handler(req, res) {
     const authHeader = req.headers.authorization || '';
     const isCron = Boolean(cfg.cronSecret && authHeader === `Bearer ${cfg.cronSecret}`);
     if (!isCron) {
-      if (action === 'biometric-punch' && req.method === 'POST') {
-    const bridgeSecret = process.env.TALLY_BRIDGE_TOKEN || 'ks_tally_secret_2026';
-    const xBridge = req.headers['x-bridge-token'] || body.bridgeToken || '';
-    const authHdr = req.headers.authorization || '';
-    const isTrustedBridge = Boolean(
-      xBridge === bridgeSecret ||
-      (cfg.cronSecret && authHdr === `Bearer ${cfg.cronSecret}`)
-    );
-    if (!isTrustedBridge) {
-      const a = await resolveActor(req, cfg);
-      if (!a.authenticated || !a.isAdmin) {
-        return res.status(401).json({ error: 'Unauthorized biometric punch' });
+      const actor = await resolveActor(req, cfg);
+      if (!actor.authenticated) {
+        return res.status(401).json({ error: 'Session expired — please re-login to Admin Panel.' });
       }
-    }
-    try {
-      const punchesInput = Array.isArray(body.punches) ? body.punches : [body];
-      const emps = await sbRest(cfg, 'employees?select=id,name,biometric_user_id');
-      const byBioId = new Map((emps || []).filter((e) => e.biometric_user_id).map((e) => [String(e.biometric_user_id).trim(), e]));
-      const byEmpId = new Map((emps || []).map((e) => [String(e.id), e]));
-      const recorded = [];
-      const unmatched = [];
-
-      for (const p of punchesInput) {
-        const bioUid = p.biometricUserId ? String(p.biometricUserId).trim() : '';
-        const emp = (p.employeeId && byEmpId.get(String(p.employeeId))) || (bioUid && byBioId.get(bioUid));
-        if (!emp) {
-          unmatched.push(bioUid || p.employeeId || 'unknown');
-          continue;
-        }
-        const saved = await recordAttendancePunch(cfg, {
-          employeeId: emp.id,
-          biometricUserId: bioUid || emp.biometric_user_id || null,
-          direction: p.direction || 'AUTO',
-          source: ['BIOMETRIC_THUMB', 'RFID_CARD'].includes(p.source) ? p.source : 'BIOMETRIC_THUMB',
-          deviceName: String(p.deviceName || 'Office Biometric Machine').trim(),
-          punchedAtIso: p.punchedAt || null,
-          rawPayload: p,
+      if (!actor.isAdmin) {
+        return res.status(403).json({
+          error: `Recurring Engine requires Admin role (logged in as ${actor.email || 'staff'}). Set role='admin' in employees table or SUPABASE_ADMIN_EMAILS.`,
         });
-        recorded.push(saved);
-      }
-      return res.status(200).json({ ok: true, recordedCount: recorded.length, unmatched, recorded });
-    } catch (err) {
-      return res.status(500).json({ error: err.message });
-    }
-  }
-
-  const actor = await resolveActor(req, cfg);
-      if (!actor.authenticated || !actor.isAdmin) {
-        return res.status(401).json({ error: 'Unauthorized recurring trigger' });
       }
     }
     try {

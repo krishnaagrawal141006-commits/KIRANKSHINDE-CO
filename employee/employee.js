@@ -319,10 +319,25 @@
     },
 
     async updateSplitStatus(subassignmentId, status) {
+      const tasks = this.state?.clientTasks || [];
+      let prev = null;
+      let target = null;
+      for (const t of tasks) {
+        const hit = (t.subassignments || []).find((s) => String(s.id) === String(subassignmentId));
+        if (hit) { target = hit; prev = hit.status; break; }
+      }
+      if (target) {
+        target.status = status;
+        this.renderWork?.();
+      }
       try {
         await this.api('subassign-update', 'POST', { subassignmentId, status });
         await this.refresh();
       } catch (err) {
+        if (target && prev !== null) {
+          target.status = prev;
+          this.renderWork?.();
+        }
         alert(err.message);
       }
     },
@@ -749,11 +764,21 @@
       return out.slice(0, 15);
     },
 
+    onTaskSearchDebounced() {
+      clearTimeout(this._taskSearchTimer);
+      this._taskSearchTimer = setTimeout(() => this.renderWork(), 180);
+    },
+
     onOdsSearch(val) {
+      clearTimeout(this._odsSearchTimer);
+      this._odsSearchTimer = setTimeout(() => this._runOdsSearch(val), 180);
+    },
+
+    _runOdsSearch(val) {
       const box = document.getElementById('empOdsSearchResults');
       if (!box) return;
-      if (!val.trim()) {
-        box.innerHTML = '';
+      if (!String(val || '').trim()) {
+        box.innerHTML = `<div class="ks-empty-state">Search any topic above (e.g. <strong>GSTR 1</strong>, <strong>26Q</strong>, <strong>PTRC</strong>, <strong>3CD Audit</strong>) for step-by-step guidance.</div>`;
         return;
       }
       const hits = this.searchOds(val);

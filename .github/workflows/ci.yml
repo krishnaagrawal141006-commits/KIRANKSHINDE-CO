@@ -1,0 +1,36 @@
+name: CI Security & Contract Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Secret scan
+        run: node scripts/secret-scan.mjs
+
+      - name: JS syntax check
+        run: |
+          for f in api/*.js api/admin/*.js api/employee/*.js admin/*.js employee/*.js portal/*.js tally-desktop-app/*.js tally-connector/*.js tally-bridge.js local-server.js app.js team-data.js; do
+            node --check "$f"
+          done
+
+      - name: Python syntax check
+        run: python3 -m py_compile tally-connector/*.py
+
+      - name: API contract & chaos tests
+        run: node --test tests/*.test.mjs

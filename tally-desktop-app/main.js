@@ -60,7 +60,7 @@ const rdpUserSlug = String(process.env.USERNAME || process.env.USER || 'default'
 const configFilePath = path.join(app.getPath('userData'), `kiran-tally-config-${rdpUserSlug}.json`);
 let savedConfig = {
   siteUrl: "https://kirankshinde-co.vercel.app",
-  bridgeToken: "ks_tally_secret_2026",
+  bridgeToken: process.env.TALLY_BRIDGE_TOKEN || "",
   tallyUrl: "http://127.0.0.1:9000",
   connectorName: `${rdpUserSlug} Desk`,
   lockedCompany: "",

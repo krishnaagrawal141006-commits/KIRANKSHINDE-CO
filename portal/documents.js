@@ -16,7 +16,6 @@ document.addEventListener('DOMContentLoaded', () => {
   const vaultLogoutBtn = document.getElementById('vaultLogoutBtn');
 
   let challengeId = null;
-  let sessionToken = sessionStorage.getItem('kks_client_doc_token') || '';
   let allDocs = [];
 
   function showAlert(msg, isErr) {
@@ -77,6 +76,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const res = await fetch('/api/pms?action=client-doc-request-otp', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone }),
       });
@@ -104,13 +104,12 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const res = await fetch('/api/pms?action=client-doc-verify-otp', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ challengeId, otpCode }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'OTP verification failed');
-      sessionToken = data.token;
-      sessionStorage.setItem('kks_client_doc_token', sessionToken);
       allDocs = data.documents || [];
       vaultClientHeading.textContent = `${data.client.name} — Final Shareable Vault`;
       vaultClientSub.textContent = `${allDocs.length} document(s) available for download`;
@@ -135,8 +134,9 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const res = await fetch('/api/pms?action=client-doc-download', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: sessionToken, documentId: docId }),
+        body: JSON.stringify({ documentId: docId }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Download failed');
@@ -152,8 +152,8 @@ document.addEventListener('DOMContentLoaded', () => {
   vaultFyFilter.addEventListener('change', renderDocs);
   vaultCatFilter.addEventListener('change', renderDocs);
 
-  vaultLogoutBtn.addEventListener('click', () => {
-    sessionToken = '';
+  vaultLogoutBtn.addEventListener('click', async () => {
+    await fetch('/api/pms?action=client-doc-logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
     sessionStorage.removeItem('kks_client_doc_token');
     allDocs = [];
     vaultDocsSection.style.display = 'none';

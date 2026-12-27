@@ -249,8 +249,18 @@
 
       <!-- ================= 1. DASHBOARD VIEW ================= -->
       <section class="tab-content active" id="tab-dashboard">
+        <div id="ksOfflineBanner" style="display:none;margin-bottom:12px;padding:10px 14px;border-radius:10px;background:#fef3c7;border:1px solid #f59e0b;color:#92400e;font-size:0.84rem;font-weight:600;">
+          <i class="fa-solid fa-wifi-slash"></i> You are offline — showing last synced data. Changes will resume when internet reconnects.
+        </div>
+        <div style="display:flex;justify-content:flex-end;margin-bottom:10px;">
+          <button type="button" class="btn-admin btn-admin-outline" id="btnCustomizeDashboard" style="font-size:0.78rem;padding:6px 12px;">
+            <i class="fa-solid fa-sliders"></i> Customize Layout
+          </button>
+        </div>
+        <div id="dashboardCustomizePanel" class="admin-card" style="display:none;margin-bottom:14px;padding:14px;background:#f8fafc;"></div>
+        <div id="dashboardWidgetsContainer" style="display:flex;flex-direction:column;gap:16px;">
         <!-- Overview Metrics Grid -->
-        <div class="metrics-grid">
+        <div class="metrics-grid" data-dash-widget="metrics" data-widget-label="KPI Metrics Summary">
           <div class="metric-card">
             <div class="metric-data">
               <span>Active Clients</span>
@@ -293,11 +303,11 @@
         </div>
 
         <!-- Upcoming Due Dates Banner -->
-        <div class="admin-card" style="border-left: 4px solid var(--admin-accent-gold);">
+        <div class="admin-card" data-dash-widget="due-dates" data-widget-label="Critical Tax Due Dates" style="border-left: 4px solid var(--admin-accent-gold);margin:0;">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 15px;">
             <div>
-              <h4 style="font-size: 1.05rem; color: #0f172a;"><i class="fa-solid fa-calendar-day" style="color: var(--admin-accent-gold); margin-right: 8px;"></i> Critical Statutory Tax Due Dates (October 2026)</h4>
-              <p style="font-size: 0.85rem; color: #64748b; margin-top: 4px;">• 20 Oct: GSTR-3B Filing for Sept • 22 Oct: Monthly Bank Concurrent Audit • 31 Oct: Tarapur MIDC Audit Reviews</p>
+              <h4 style="font-size: 1.05rem; color: #0f172a;"><i class="fa-solid fa-calendar-day" style="color: var(--admin-accent-gold); margin-right: 8px;"></i> Critical Statutory Tax Due Dates</h4>
+              <p style="font-size: 0.85rem; color: #64748b; margin-top: 4px;">Track monthly GSTR-3B, Bank Concurrent Audit, and statutory filings from the Compliance Board.</p>
             </div>
             <button class="btn-admin btn-admin-gold" onclick="document.querySelector('[data-target=\'tab-compliance\']').click();">
               Open Compliance Board &rarr;
@@ -306,7 +316,7 @@
         </div>
 
         <!-- Recent Tasks Table -->
-        <div class="admin-card">
+        <div class="admin-card" data-dash-widget="recent-tasks" data-widget-label="Recent Active Tasks" style="margin:0;">
           <div class="admin-card-header">
             <h3>Recent Active Compliance Tasks</h3>
             <span style="font-size: 0.82rem; color: #64748b;">Live status from Compliance Board</span>
@@ -328,6 +338,7 @@
               </tbody>
             </table>
           </div>
+        </div>
         </div>
       </section>
 
@@ -1046,7 +1057,7 @@
           <div id="gmbReviewDrafts" style="margin-top:14px"></div>
           <div id="gmbReviewSaved" style="display:none;margin-top:20px;padding:16px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px">
             <strong>Saved review link</strong><br><a id="gmbReviewOpen" href="#" target="_blank" rel="noopener" style="word-break:break-all"></a>
-            <div style="margin-top:16px"><img id="gmbReviewQr" alt="Google review QR code" width="180" height="180" style="border:8px solid #fff;box-shadow:0 2px 8px #0002"></div>
+            <div style="margin-top:16px"><img id="gmbReviewQr" alt="Google review QR code" width="180" height="180" loading="lazy" decoding="async" style="border:8px solid #fff;box-shadow:0 2px 8px #0002"></div>
             <p style="color:#64748b;font-size:.8rem;margin-bottom:0">Customer ko QR scan karke apna review khud submit karna hoga.</p>
           </div>
         </div>
@@ -1444,7 +1455,7 @@
 
           <!-- QR Code Container -->
           <div style="background:#ffffff; border:2px dashed #10b981; border-radius:12px; padding:12px; display:inline-block; margin:0 auto 10px; box-shadow:0 2px 8px rgba(0,0,0,0.04);">
-            <img id="reminderQrImage" src="" alt="UPI QR Code" style="width:190px; height:190px; display:block; margin:0 auto; border-radius:6px;">
+            <img id="reminderQrImage" src="" alt="UPI QR Code" width="190" height="190" loading="lazy" decoding="async" style="width:190px; height:190px; display:block; margin:0 auto; border-radius:6px;">
             <div style="margin-top:6px; font-weight:800; font-size:1.05rem; color:#0f172a;" id="reminderQrAmountText">₹ 0</div>
           </div>
 

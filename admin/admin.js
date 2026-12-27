@@ -42,6 +42,8 @@ const AdminCRM = {
     this.setupMobileMenu();
     this.loadGmbReviewLink();
     this.renderTeamEditor();
+    this.setupDashboardCustomizer();
+    this.setupOfflineIndicator();
     window.addEventListener('storage', (event) => {
       if (event.key === 'ks_leads') {
         this.state.leads = JSON.parse(event.newValue || '[]');
@@ -103,11 +105,17 @@ const AdminCRM = {
   },
 
   async loadCloudTasks() {
+    if (this._cloudTasksAbort) {
+      try { this._cloudTasksAbort.abort(); } catch {}
+    }
+    const controller = new AbortController();
+    this._cloudTasksAbort = controller;
     try {
       const token = await this.adminToken();
       if (!token) return;
       const res = await fetch('/api/admin/list-tasks', {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` },
+        signal: controller.signal
       });
       if (!res.ok) return;
       const data = await res.json().catch(() => ({}));
@@ -568,7 +576,8 @@ const AdminCRM = {
 
   onInvoiceSearchChange(val) {
     this.invoiceSearchQuery = String(val || '').trim().toLowerCase();
-    this.renderInvoicesTable();
+    clearTimeout(this._invSearchTimer);
+    this._invSearchTimer = setTimeout(() => this.renderInvoicesTable(), 180);
   },
 
   getFilteredInvoices() {
@@ -2377,7 +2386,10 @@ const AdminCRM = {
   // ================= TALLYPRIME CLOUD CONNECTOR METHODS =================
   async checkTallyConnectorStatus() {
     try {
-      const res = await fetch('/api/tally/heartbeat');
+      const token = await this.adminToken();
+      const res = await fetch('/api/tally/heartbeat', {
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
       const data = await res.json().catch(() => ({}));
 
       const badge = document.getElementById('tallyLiveStatusBadge');
@@ -2948,8 +2960,7 @@ const AdminCRM = {
         };
 
         const headers = {
-          'Content-Type': 'application/json',
-          'x-bridge-token': 'ks_tally_secret_2026'
+          'Content-Type': 'application/json'
         };
         if (token) headers['Authorization'] = `Bearer ${token}`;
 
@@ -2972,6 +2983,111 @@ const AdminCRM = {
         btn.disabled = false;
         btn.innerHTML = '<i class="fa-solid fa-cloud-arrow-up"></i> Push to Tally Sync Queue';
       }
+    });
+  },
+
+  setupOfflineIndicator() {
+    const update = () => {
+      const banner = document.getElementById('ksOfflineBanner');
+      if (banner) banner.style.display = navigator.onLine ? 'none' : 'block';
+    };
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    update();
+  },
+
+  setupDashboardCustomizer() {
+    const container = document.getElementById('dashboardWidgetsContainer');
+    const toggleBtn = document.getElementById('btnCustomizeDashboard');
+    const panel = document.getElementById('dashboardCustomizePanel');
+    if (!container || !toggleBtn || !panel) return;
+    const STORAGE_KEY = 'ks_admin_dash_layout_v1';
+
+    const getWidgets = () => Array.from(container.querySelectorAll('[data-dash-widget]'));
+    const defaultLayout = () => getWidgets().map((el) => ({ id: el.dataset.dashWidget, visible: true }));
+    const loadLayout = () => {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+        if (!Array.isArray(parsed) || !parsed.length) return defaultLayout();
+        const known = new Set(getWidgets().map((el) => el.dataset.dashWidget));
+        const filtered = parsed.filter((item) => item && known.has(item.id));
+        getWidgets().forEach((el) => {
+          if (!filtered.some((i) => i.id === el.dataset.dashWidget)) {
+            filtered.push({ id: el.dataset.dashWidget, visible: true });
+          }
+        });
+        return filtered;
+      } catch {
+        return defaultLayout();
+      }
+    };
+
+    const applyLayout = (layout) => {
+      const map = new Map(getWidgets().map((el) => [el.dataset.dashWidget, el]));
+      layout.forEach((item) => {
+        const el = map.get(item.id);
+        if (!el) return;
+        el.style.display = item.visible === false ? 'none' : '';
+        container.appendChild(el);
+      });
+    };
+
+    const renderPanel = (layout) => {
+      const map = new Map(getWidgets().map((el) => [el.dataset.dashWidget, el]));
+      panel.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+          <strong style="font-size:0.86rem;color:#0f172a;">Customize Dashboard Widgets</strong>
+          <button type="button" class="btn-admin btn-admin-outline" id="dashResetLayoutBtn" style="font-size:0.74rem;padding:4px 10px;">Reset Default</button>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          ${layout.map((item, idx) => {
+            const label = map.get(item.id)?.dataset.widgetLabel || item.id;
+            return `<div style="display:flex;align-items:center;justify-content:space-between;background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:6px 10px;">
+              <label style="display:flex;align-items:center;gap:8px;font-size:0.82rem;cursor:pointer;">
+                <input type="checkbox" data-dash-vis="${item.id}" ${item.visible === false ? '' : 'checked'}> ${label}
+              </label>
+              <div style="display:flex;gap:4px;">
+                <button type="button" class="btn-admin btn-admin-outline" data-dash-move="up" data-dash-idx="${idx}" ${idx === 0 ? 'disabled title="Already at the top"' : ''} style="padding:2px 8px;font-size:0.74rem;">&uarr;</button>
+                <button type="button" class="btn-admin btn-admin-outline" data-dash-move="down" data-dash-idx="${idx}" ${idx === layout.length - 1 ? 'disabled title="Already at the bottom"' : ''} style="padding:2px 8px;font-size:0.74rem;">&darr;</button>
+              </div>
+            </div>`;
+          }).join('')}
+        </div>`;
+
+      panel.querySelectorAll('[data-dash-vis]').forEach((cb) => {
+        cb.addEventListener('change', () => {
+          const cur = loadLayout();
+          const target = cur.find((x) => x.id === cb.dataset.dashVis);
+          if (target) target.visible = cb.checked;
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(cur));
+          applyLayout(cur);
+        });
+      });
+      panel.querySelectorAll('[data-dash-move]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const cur = loadLayout();
+          const i = Number(btn.dataset.dashIdx);
+          const j = btn.dataset.dashMove === 'up' ? i - 1 : i + 1;
+          if (j < 0 || j >= cur.length) return;
+          [cur[i], cur[j]] = [cur[j], cur[i]];
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(cur));
+          applyLayout(cur);
+          renderPanel(cur);
+        });
+      });
+      panel.querySelector('#dashResetLayoutBtn')?.addEventListener('click', () => {
+        localStorage.removeItem(STORAGE_KEY);
+        const def = ['metrics', 'due-dates', 'recent-tasks'].map((id) => ({ id, visible: true }));
+        applyLayout(def);
+        renderPanel(def);
+      });
+    };
+
+    applyLayout(loadLayout());
+    toggleBtn.addEventListener('click', () => {
+      const open = panel.style.display !== 'none';
+      panel.style.display = open ? 'none' : 'block';
+      if (!open) renderPanel(loadLayout());
     });
   }
 };

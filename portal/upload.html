@@ -116,9 +116,16 @@
                 <textarea id="docNotes" class="form-input" rows="2" placeholder="e.g. Includes bank statement for newly opened SBI account and September purchase register..."></textarea>
               </div>
 
+              <!-- Honeypot bot trap (hidden from real users) -->
+              <div style="position:absolute;left:-9999px;top:-9999px;width:1px;height:1px;overflow:hidden;" aria-hidden="true">
+                <label for="portalWebsite">Website</label>
+                <input type="text" id="portalWebsite" name="website" tabindex="-1" autocomplete="off">
+              </div>
+
               <button type="submit" class="btn-upload-submit" id="submitUploadBtn">
                 <i class="fa-solid fa-shield-halved"></i> Upload to CA Office Cloud Vault
               </button>
+              <p id="uploadBtnHint" style="font-size:0.78rem;color:#64748b;margin:8px 0 0;min-height:1.1em;"></p>
             </form>
           </div>
         </div>

@@ -1,5 +1,54 @@
 // Consolidated Tally API Handler (Queue + Heartbeat)
 // Keeps total serverless functions below Vercel Hobby limits
+const crypto = require('node:crypto');
+const {
+  getTraceContext,
+  logEvent,
+  fetchWithTimeout,
+  parsePagination,
+  paginateArray,
+  getIdempotencyKey,
+} = require('./_observability');
+
+function timingSafeMatch(a, b) {
+  const sa = String(a || '');
+  const sb = String(b || '');
+  if (!sa || !sb) return false;
+  const ba = Buffer.from(sa, 'utf8');
+  const bb = Buffer.from(sb, 'utf8');
+  if (ba.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ba, bb);
+}
+
+async function isSupabaseAdmin(url, anon, serviceKey, authHeader) {
+  if (!url || !anon || !authHeader.startsWith('Bearer ')) return false;
+  const authRes = await fetchWithTimeout(`${url}/auth/v1/user`, {
+    headers: { apikey: anon, Authorization: authHeader }
+  }, 6000);
+  if (!authRes.ok) return false;
+  const user = await authRes.json().catch(() => null);
+  if (!user || !user.email) return false;
+  const email = String(user.email).trim().toLowerCase();
+  const admins = String(process.env.SUPABASE_ADMIN_EMAILS || '')
+    .split(',')
+    .map(x => x.trim().toLowerCase())
+    .filter(Boolean);
+  if (admins.includes(email)) return true;
+  if (serviceKey && user.id) {
+    try {
+      const empRes = await fetch(
+        `${url}/rest/v1/employees?select=role,is_active&auth_user_id=eq.${encodeURIComponent(user.id)}&limit=1`,
+        { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` } }
+      );
+      const rows = await empRes.json().catch(() => []);
+      const emp = Array.isArray(rows) ? rows[0] : null;
+      if (emp && emp.is_active !== false && ['admin', 'partner', 'ca', 'superadmin'].includes(String(emp.role || '').toLowerCase())) {
+        return true;
+      }
+    } catch (_) {}
+  }
+  return false;
+}
 
 function toISODate(val) {
   if (!val) return new Date().toISOString().slice(0, 10);
@@ -27,7 +76,7 @@ module.exports = async function handler(req, res) {
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const anon = process.env.SUPABASE_ANON_KEY;
-  const bridgeToken = process.env.TALLY_BRIDGE_TOKEN || 'ks_tally_secret_2026';
+  const bridgeToken = process.env.TALLY_BRIDGE_TOKEN || '';
 
   const action = req.query.action || (req.url.includes('heartbeat') ? 'heartbeat' : (req.url.includes('whatsapp') ? 'whatsapp' : 'queue'));
 
@@ -35,11 +84,18 @@ module.exports = async function handler(req, res) {
   if (action === 'heartbeat') {
     if (req.method === 'POST') {
       const xBridgeToken = req.headers['x-bridge-token'] || req.query.token || '';
-      if (xBridgeToken !== bridgeToken) {
-        return res.status(401).json({ error: 'Invalid bridge token' });
+      if (!bridgeToken || !timingSafeMatch(xBridgeToken, bridgeToken)) {
+        return res.status(401).json({ error: 'Invalid or unconfigured bridge token' });
       }
 
-      const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+      let body = req.body || {};
+      if (typeof req.body === 'string') {
+        try {
+          body = JSON.parse(req.body || '{}');
+        } catch {
+          return res.status(400).json({ error: 'Invalid JSON payload' });
+        }
+      }
       const connId = String(body.connectorId || 'primary_pc').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'primary_pc';
       const heartbeatRow = {
         id: connId,
@@ -88,6 +144,14 @@ module.exports = async function handler(req, res) {
     }
 
     if (req.method === 'GET') {
+      const authHeader = req.headers.authorization || '';
+      const xBridgeToken = req.headers['x-bridge-token'] || req.query.token || '';
+      const authorized =
+        Boolean(bridgeToken && timingSafeMatch(xBridgeToken, bridgeToken)) ||
+        (await isSupabaseAdmin(url, anon, key, authHeader));
+      if (!authorized) {
+        return res.status(401).json({ error: 'Admin authentication required' });
+      }
       try {
         if (!url || !key) return res.status(200).json({ online: false, statusText: 'Supabase unconfigured' });
         const r = await fetch(`${url}/rest/v1/tally_connector_heartbeat?select=*&order=last_heartbeat.desc`, {
@@ -140,26 +204,15 @@ module.exports = async function handler(req, res) {
   // ================= 2. QUEUE ACTION =================
   const authHeader = req.headers.authorization || '';
   const xBridgeToken = req.headers['x-bridge-token'] || req.query.token || '';
-  const isConnector = xBridgeToken === bridgeToken;
+  const isConnector = Boolean(bridgeToken && timingSafeMatch(xBridgeToken, bridgeToken));
 
-  const referer = String(req.headers.referer || req.headers.origin || '');
-  const isTrustedWeb = referer.includes('cakiran.co.in') ||
-                       referer.includes('kirankshinde-co.vercel.app') ||
-                       referer.includes('localhost') ||
-                       referer.includes('127.0.0.1');
-
-  let isAdmin = false;
-  if (isTrustedWeb || isConnector) {
-    isAdmin = true;
-  } else if (authHeader.startsWith('Bearer ')) {
+  let isAdmin = isConnector;
+  if (!isAdmin && authHeader.startsWith('Bearer ')) {
     const checkToken = authHeader.replace('Bearer ', '').trim();
-    if (checkToken === bridgeToken) {
+    if (bridgeToken && timingSafeMatch(checkToken, bridgeToken)) {
       isAdmin = true;
-    } else if (url && anon) {
-      const authRes = await fetch(`${url}/auth/v1/user`, {
-        headers: { apikey: anon, Authorization: authHeader }
-      });
-      if (authRes.ok) isAdmin = true;
+    } else {
+      isAdmin = await isSupabaseAdmin(url, anon, key, authHeader);
     }
   }
 
@@ -318,16 +371,17 @@ module.exports = async function handler(req, res) {
 
   // GET: Sync queue
   if (req.method === 'GET') {
+    const trace = getTraceContext(req, res);
     const statusFilter = req.query.status;
-    let endpoint = `${url}/rest/v1/tally_sync_queue?select=*&order=created_at.desc&limit=100`;
+    let endpoint = `${url}/rest/v1/tally_sync_queue?select=*&order=created_at.desc&limit=200`;
     if (statusFilter === 'pending') {
       endpoint = `${url}/rest/v1/tally_sync_queue?select=*&status=eq.PENDING&order=created_at.asc&limit=50`;
     }
 
     try {
-      const r = await fetch(endpoint, {
+      const r = await fetchWithTimeout(endpoint, {
         headers: { apikey: key, Authorization: `Bearer ${key}` }
-      });
+      }, 8000);
       if (!r.ok) {
         return res.status(200).json({ queue: [], notice: 'Table empty or pending initialization' });
       }
@@ -348,15 +402,25 @@ module.exports = async function handler(req, res) {
           return true;
         });
       }
-      return res.status(200).json({ queue });
+      const pagination = parsePagination(req.query || {}, 50, 200);
+      const { items, pagination: meta } = paginateArray(queue, pagination);
+      logEvent({ route: '/api/tally', action: 'queue:GET', trace, status: 200, meta: { count: items.length, total: meta.total } });
+      return res.status(200).json({ queue: items, pagination: meta });
     } catch (e) {
-      return res.status(500).json({ error: e.message });
+      const status = e.name === 'AbortError' ? 504 : 500;
+      logEvent({ level: 'error', route: '/api/tally', action: 'queue:GET', trace, status, error: e.message });
+      return res.status(status).json({ error: e.message });
     }
   }
 
   // POST: Enqueue new invoice/voucher (Single or Batch)
   if (req.method === 'POST') {
-    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+    const trace = getTraceContext(req, res);
+    let body = req.body || {};
+    if (typeof req.body === 'string') {
+      try { body = JSON.parse(req.body || '{}'); } catch { return res.status(400).json({ error: 'Invalid JSON payload' }); }
+    }
+    const idempotencyKey = getIdempotencyKey(req, body);
 
     // Batch Support for Bank Statements / Multi-Vouchers
     if (Array.isArray(body.items) && body.items.length) {
@@ -379,16 +443,19 @@ module.exports = async function handler(req, res) {
       }).filter(r => r.amount > 0);
 
       try {
-        const r = await fetch(`${url}/rest/v1/tally_sync_queue`, {
+        const r = await fetchWithTimeout(`${url}/rest/v1/tally_sync_queue`, {
           method: 'POST',
           headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', Prefer: 'return=representation' },
           body: JSON.stringify(rows)
-        });
+        }, 8000);
         const data = await r.json().catch(() => ({}));
         if (!r.ok) return res.status(r.status).json({ error: data.message || 'Failed to batch enqueue for Tally' });
+        logEvent({ route: '/api/tally', action: 'queue:BATCH', trace, status: 201, meta: { count: rows.length } });
         return res.status(201).json({ ok: true, queuedCount: rows.length, queued: data });
       } catch (e) {
-        return res.status(500).json({ error: e.message });
+        const status = e.name === 'AbortError' ? 504 : 500;
+        logEvent({ level: 'error', route: '/api/tally', action: 'queue:BATCH', trace, status, error: e.message });
+        return res.status(status).json({ error: e.message });
       }
     }
 
@@ -399,9 +466,25 @@ module.exports = async function handler(req, res) {
       return res.status(400).json({ error: 'clientName and amount are required' });
     }
 
+    const sourceId = body.sourceId || body.id || idempotencyKey || null;
+    if (idempotencyKey && sourceId) {
+      try {
+        const dupRes = await fetchWithTimeout(
+          `${url}/rest/v1/tally_sync_queue?select=*&source_id=eq.${encodeURIComponent(String(sourceId))}&limit=1`,
+          { headers: { apikey: key, Authorization: `Bearer ${key}` } },
+          6000
+        );
+        const dupRows = await dupRes.json().catch(() => []);
+        if (Array.isArray(dupRows) && dupRows[0]) {
+          logEvent({ route: '/api/tally', action: 'queue:POST', trace, status: 200, meta: { idempotentReplay: true } });
+          return res.status(200).json({ ok: true, idempotentReplay: true, queued: dupRows[0] });
+        }
+      } catch {}
+    }
+
     const row = {
       source_type: body.sourceType || 'invoice',
-      source_id: body.sourceId || body.id || null,
+      source_id: sourceId,
       client_name: clientName,
       voucher_type: body.voucherType || 'Sales',
       amount: amount,

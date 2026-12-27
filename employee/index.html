@@ -115,7 +115,7 @@
               <h2>My Assigned Compliance Tasks &amp; Split Parts</h2>
             </div>
             <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
-              <input type="text" id="empTaskSearch" class="emp-input" placeholder="Search client or task..." oninput="EmpPortal.renderWork()">
+              <input type="text" id="empTaskSearch" class="emp-input" placeholder="Search client or task..." oninput="EmpPortal.onTaskSearchDebounced()">
             </div>
           </div>
           <div id="taskTable" class="work-table"></div>

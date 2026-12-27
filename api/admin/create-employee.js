@@ -22,7 +22,7 @@ module.exports = async function handler(req, res) {
   });
   if (!adminCheck.ok) return res.status(401).json({ error: 'Main Admin session expired. Login again.' });
   const adminUser = await adminCheck.json();
-  if (allowedAdmins.length && !allowedAdmins.includes(String(adminUser.email || '').toLowerCase())) {
+  if (!allowedAdmins.length || !allowedAdmins.includes(String(adminUser.email || '').toLowerCase())) {
     return res.status(403).json({ error: 'Only the Main Admin can create employees' });
   }
 

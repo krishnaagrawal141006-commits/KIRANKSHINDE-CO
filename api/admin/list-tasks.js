@@ -1,6 +1,17 @@
+const {
+  getTraceContext,
+  logEvent,
+  fetchWithTimeout,
+  respondWithETag,
+  parsePagination,
+  paginateArray,
+} = require('../_observability');
+
 module.exports = async function handler(req, res) {
+  const trace = getTraceContext(req, res);
   if (req.method !== 'GET') {
     res.setHeader('Allow', 'GET');
+    logEvent({ route: '/api/admin/list-tasks', trace, status: 405 });
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
@@ -9,32 +20,42 @@ module.exports = async function handler(req, res) {
   const auth = req.headers.authorization || '';
 
   if (!url || !key || !anon || !auth.startsWith('Bearer ')) {
+    logEvent({ route: '/api/admin/list-tasks', trace, status: 401 });
     return res.status(401).json({ error: 'Main Admin login required' });
   }
 
-  const check = await fetch(`${url}/auth/v1/user`, { headers: { apikey: anon, Authorization: auth } });
-  if (!check.ok) return res.status(401).json({ error: 'Admin session expired' });
+  const check = await fetchWithTimeout(`${url}/auth/v1/user`, { headers: { apikey: anon, Authorization: auth } }, 6000);
+  if (!check.ok) {
+    logEvent({ route: '/api/admin/list-tasks', trace, status: 401 });
+    return res.status(401).json({ error: 'Admin session expired' });
+  }
   const admin = await check.json();
-  if (admins.length && !admins.includes(String(admin.email || '').toLowerCase())) {
+  if (!admins.length || !admins.includes(String(admin.email || '').toLowerCase())) {
+    logEvent({ route: '/api/admin/list-tasks', trace, role: 'employee', status: 403 });
     return res.status(403).json({ error: 'Only Main Admin can view tasks' });
   }
 
   try {
-    const tasksRes = await fetch(`${url}/rest/v1/compliance_tasks?select=*&order=created_at.desc`, {
-      headers: { apikey: key, Authorization: `Bearer ${key}` }
-    });
-    const tasksData = await tasksRes.json().catch(() => []);
+    // Parallel batched fetches (no N+1 per-task client queries)
+    const [tasksRes, clientsRes] = await Promise.all([
+      fetchWithTimeout(`${url}/rest/v1/compliance_tasks?select=*&order=created_at.desc`, {
+        headers: { apikey: key, Authorization: `Bearer ${key}` }
+      }, 8000),
+      fetchWithTimeout(`${url}/rest/v1/clients?select=id,name`, {
+        headers: { apikey: key, Authorization: `Bearer ${key}` }
+      }, 8000),
+    ]);
+    const [tasksData, clientsData] = await Promise.all([
+      tasksRes.json().catch(() => []),
+      clientsRes.json().catch(() => []),
+    ]);
 
-    const clientsRes = await fetch(`${url}/rest/v1/clients?select=id,name`, {
-      headers: { apikey: key, Authorization: `Bearer ${key}` }
-    });
-    const clientsData = await clientsRes.json().catch(() => []);
     const clientMap = {};
     if (Array.isArray(clientsData)) {
       clientsData.forEach(c => { clientMap[c.id] = c.name; });
     }
 
-    const tasks = (Array.isArray(tasksData) ? tasksData : []).map(t => ({
+    const mapped = (Array.isArray(tasksData) ? tasksData : []).map(t => ({
       id: t.id,
       clientId: t.client_id,
       client: clientMap[t.client_id] || t.client_id || 'Client',
@@ -48,9 +69,14 @@ module.exports = async function handler(req, res) {
       createdAt: t.created_at
     }));
 
-    return res.status(200).json({ tasks });
+    const pagination = parsePagination(req.query || {}, 50, 200);
+    const { items, pagination: meta } = paginateArray(mapped, pagination);
+    res.setHeader('Vary', 'Authorization');
+    logEvent({ route: '/api/admin/list-tasks', trace, role: 'admin', status: 200, meta: { count: items.length, total: meta.total } });
+    return respondWithETag(req, res, { tasks: items, pagination: meta }, 'private, max-age=0, must-revalidate');
   } catch (err) {
-    return res.status(500).json({ error: err.message || 'Failed to list tasks' });
+    const status = err.name === 'AbortError' ? 504 : 500;
+    logEvent({ level: 'error', route: '/api/admin/list-tasks', trace, role: 'admin', status, error: err.message });
+    return res.status(status).json({ error: err.message || 'Failed to list tasks' });
   }
 };
-

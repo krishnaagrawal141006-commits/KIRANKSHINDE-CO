@@ -9,14 +9,17 @@
 const https = require('https');
 
 class NaraRouterAI {
-  constructor(apiKey = 'sk-nry--zwACm-Lwgf6szqLndzACvNqQcUHa3CoNH4EyfFvogg', baseUrl = 'https://router.bynara.id/v1') {
-    this.apiKey = apiKey;
+  constructor(apiKey = process.env.NARAROUTER_API_KEY || '', baseUrl = process.env.NARAROUTER_BASE_URL || 'https://router.bynara.id/v1') {
+    this.apiKey = String(apiKey || '').trim();
     this.baseUrl = baseUrl;
     this.model = 'deepseek-v4.1-flash-fast'; // Fast & optimized for Indian accounting narrations
   }
 
   request(endpoint, postData) {
     return new Promise((resolve, reject) => {
+      if (!this.apiKey) {
+        return reject(new Error('NARAROUTER_API_KEY is not configured. Set it in your environment to enable AI categorization.'));
+      }
       const url = new URL(this.baseUrl + endpoint);
       const dataStr = JSON.stringify(postData);
 

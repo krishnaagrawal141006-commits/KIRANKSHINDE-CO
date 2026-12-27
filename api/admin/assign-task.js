@@ -4,7 +4,7 @@ module.exports = async function handler(req, res) {
   const admins = String(process.env.SUPABASE_ADMIN_EMAILS || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean); const auth = req.headers.authorization || '';
   if (!url || !key || !anon || !auth.startsWith('Bearer ')) return res.status(401).json({ error: 'Main Admin login required' });
   const check = await fetch(`${url}/auth/v1/user`, { headers: { apikey: anon, Authorization: auth } }); if (!check.ok) return res.status(401).json({ error: 'Admin session expired' }); const admin = await check.json();
-  if (admins.length && !admins.includes(String(admin.email || '').toLowerCase())) return res.status(403).json({ error: 'Only Main Admin can assign work' });
+  if (!admins.length || !admins.includes(String(admin.email || '').toLowerCase())) return res.status(403).json({ error: 'Only Main Admin can assign work' });
   const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {}); if (!body.taskId || !body.employeeEmail) return res.status(400).json({ error: 'Task and employee email are required' });
   
   // Format or sanitize due_date for SQL date column

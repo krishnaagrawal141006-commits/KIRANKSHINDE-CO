@@ -1,4 +1,14 @@
 const crypto = require('node:crypto');
+const {
+  getTraceContext,
+  logEvent,
+  fetchWithTimeout,
+  callWithResilience,
+  respondWithETag,
+  parsePagination,
+  paginateArray,
+  getIdempotencyKey,
+} = require('./_observability');
 
 let nodemailer = null;
 try {
@@ -8,10 +18,15 @@ try {
 }
 
 function getEnvConfig() {
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+  const signingCurrent = process.env.APP_SIGNING_SECRET_CURRENT || serviceKey;
+  const signingPrevious = process.env.APP_SIGNING_SECRET_PREVIOUS || '';
   return {
     url: process.env.SUPABASE_URL || '',
-    serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+    serviceKey,
     anonKey: process.env.SUPABASE_ANON_KEY || '',
+    signingSecrets: [signingCurrent, signingPrevious].filter(Boolean),
+    turnstileSecret: process.env.TURNSTILE_SECRET_KEY || '',
     admins: String(process.env.SUPABASE_ADMIN_EMAILS || 'info@cakiran.co.in,kirankshinde@cakiran.co.in')
       .split(',')
       .map((x) => x.trim().toLowerCase())
@@ -19,6 +34,140 @@ function getEnvConfig() {
     cronSecret: process.env.CRON_SECRET || '',
     mailbox: process.env.COMMON_MAILBOX_EMAIL || process.env.SMTP_USER || 'info@cakiran.co.in',
   };
+}
+
+function getClientIp(req) {
+  return String(req.headers?.['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+}
+
+function checkRateLimit(bucket, maxRequests, windowMs) {
+  globalThis.__ksRateBuckets = globalThis.__ksRateBuckets || new Map();
+  const now = Date.now();
+  const recent = (globalThis.__ksRateBuckets.get(bucket) || []).filter((ts) => now - ts < windowMs);
+  if (recent.length >= maxRequests) return false;
+  recent.push(now);
+  globalThis.__ksRateBuckets.set(bucket, recent);
+  return true;
+}
+
+async function checkBotProtection(req, cfg, body) {
+  // 1. Silent honeypot trap (real humans leave hidden field empty)
+  if (body && typeof body.website === 'string' && body.website.trim().length > 0) {
+    return { ok: false, status: 400, error: 'Automated submission rejected.' };
+  }
+  // 2. Minimum form-fill elapsed time when client supplies timestamp
+  if (body && Number(body.formLoadedAt) > 0) {
+    const elapsedMs = Date.now() - Number(body.formLoadedAt);
+    if (elapsedMs >= 0 && elapsedMs < 800) {
+      return { ok: false, status: 400, error: 'Submission too fast. Please review your details and try again.' };
+    }
+  }
+  // 3. Optional Cloudflare Turnstile verification when configured on server
+  if (cfg.turnstileSecret) {
+    const token = String(body?.turnstileToken || req.headers?.['cf-turnstile-response'] || '').trim();
+    if (!token) {
+      return { ok: false, status: 403, error: 'Bot verification challenge required.' };
+    }
+    try {
+      const verifyRes = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          secret: cfg.turnstileSecret,
+          response: token,
+          remoteip: getClientIp(req),
+        }),
+      });
+      const verifyData = await verifyRes.json().catch(() => ({}));
+      if (!verifyData.success) {
+        return { ok: false, status: 403, error: 'Bot verification failed. Please retry.' };
+      }
+    } catch {
+      return { ok: false, status: 503, error: 'Bot verification service unavailable. Please retry.' };
+    }
+  }
+  return { ok: true };
+}
+
+function signHmacWithRing(cfg, payload) {
+  const key = cfg.signingSecrets[0] || cfg.serviceKey;
+  return crypto.createHmac('sha256', key).update(payload).digest('hex');
+}
+
+function verifyHmacWithRing(cfg, payload, candidateHex) {
+  const keys = cfg.signingSecrets.length ? cfg.signingSecrets : [cfg.serviceKey];
+  const candidate = Buffer.from(String(candidateHex || ''), 'hex');
+  if (!candidate.length) return false;
+  for (const key of keys) {
+    if (!key) continue;
+    const expected = Buffer.from(crypto.createHmac('sha256', key).update(payload).digest('hex'), 'hex');
+    if (expected.length === candidate.length && crypto.timingSafeEqual(expected, candidate)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function sbBatchInsert(cfg, table, rows, chunkSize = 50) {
+  if (!Array.isArray(rows) || !rows.length) return 0;
+  let inserted = 0;
+  for (let i = 0; i < rows.length; i += chunkSize) {
+    const chunk = rows.slice(i, i + chunkSize);
+    await sbRest(cfg, table, { method: 'POST', prefer: 'return=minimal', body: chunk });
+    inserted += chunk.length;
+  }
+  return inserted;
+}
+
+const CLIENT_DOC_COOKIE = 'ks_client_doc_session';
+const MAX_OTP_ATTEMPTS = 5;
+
+function parseCookies(req) {
+  const raw = String(req.headers?.cookie || '');
+  const out = {};
+  if (!raw) return out;
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    if (k) out[k] = decodeURIComponent(v);
+  }
+  return out;
+}
+
+function setClientDocCookie(res, token) {
+  const cookie = `${CLIENT_DOC_COOKIE}=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=7200`;
+  if (typeof res.setHeader === 'function') res.setHeader('Set-Cookie', cookie);
+}
+
+function clearClientDocCookie(res) {
+  const cookie = `${CLIENT_DOC_COOKIE}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`;
+  if (typeof res.setHeader === 'function') res.setHeader('Set-Cookie', cookie);
+}
+
+function isValidUuid(val) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(val || '').trim());
+}
+
+function isValidEmail(val) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(val || '').trim());
+}
+
+async function handleFailedOtpAttempt(cfg, ch, res, label = 'Incorrect 6-digit OTP') {
+  const nextAttempts = Number(ch.failed_attempts || 0) + 1;
+  const locked = nextAttempts >= MAX_OTP_ATTEMPTS;
+  const patch = { failed_attempts: nextAttempts };
+  if (locked) patch.consumed_at = new Date().toISOString();
+  await sbRest(cfg, `otp_verifications?id=eq.${encodeURIComponent(ch.id)}`, {
+    method: 'PATCH',
+    body: patch,
+  }).catch(() => null);
+  if (locked) {
+    return res.status(429).json({ error: 'Too many invalid OTP attempts. Challenge locked — please request a new OTP.' });
+  }
+  const remaining = MAX_OTP_ATTEMPTS - nextAttempts;
+  return res.status(400).json({ error: `${label}. ${remaining} attempt(s) remaining.` });
 }
 
 function parseBody(req) {
@@ -45,11 +194,11 @@ async function sbRest(cfg, path, options = {}) {
   if (prefer) {
     headers.Prefer = prefer;
   }
-  const res = await fetch(`${cfg.url}/rest/v1/${path}`, {
+  const res = await fetchWithTimeout(`${cfg.url}/rest/v1/${path}`, {
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  }, 8000);
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     const msg = (data && (data.message || data.error || data.hint)) || `Supabase error (${res.status})`;
@@ -229,7 +378,7 @@ function verifyOtp(otp, storedHash) {
 function signTimeApproval(cfg, clientTaskId, userId, otpId) {
   const exp = Date.now() + 15 * 60 * 1000;
   const payload = `${clientTaskId}:${userId}:${otpId}:${exp}`;
-  const sig = crypto.createHmac('sha256', cfg.serviceKey).update(payload).digest('hex');
+  const sig = signHmacWithRing(cfg, payload);
   return Buffer.from(`${payload}:${sig}`).toString('base64url');
 }
 
@@ -241,8 +390,7 @@ function verifyTimeApproval(cfg, token, clientTaskId, userId) {
     const [tId, uId, otpId, expStr, sig] = parts;
     if (tId !== String(clientTaskId) || uId !== String(userId)) return false;
     if (Date.now() > Number(expStr)) return false;
-    const expected = crypto.createHmac('sha256', cfg.serviceKey).update(`${tId}:${uId}:${otpId}:${expStr}`).digest('hex');
-    return crypto.timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(sig, 'hex'));
+    return verifyHmacWithRing(cfg, `${tId}:${uId}:${otpId}:${expStr}`, sig);
   } catch {
     return false;
   }
@@ -286,17 +434,20 @@ async function getOneDriveToken() {
   if (!clientIdOd || !clientSecretOd || !refreshTokenOd) {
     return { configured: false, accessToken: '', rootFolder };
   }
-  const tokenRes = await fetch('https://login.microsoftonline.com/common/oauth2/v2.0/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      client_id: clientIdOd,
-      client_secret: clientSecretOd,
-      refresh_token: refreshTokenOd,
-      grant_type: 'refresh_token',
-      scope: 'Files.ReadWrite offline_access',
-    }),
-  });
+  const tokenRes = await callWithResilience('onedrive', () =>
+    fetchWithTimeout('https://login.microsoftonline.com/common/oauth2/v2.0/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: clientIdOd,
+        client_secret: clientSecretOd,
+        refresh_token: refreshTokenOd,
+        grant_type: 'refresh_token',
+        scope: 'Files.ReadWrite offline_access',
+      }),
+    }, 8000),
+    { retries: 1, baseDelayMs: 250 }
+  );
   const tokenData = await tokenRes.json().catch(() => ({}));
   if (!tokenRes.ok || !tokenData.access_token) {
     throw new Error(tokenData.error_description || 'OneDrive token refresh failed');
@@ -307,7 +458,7 @@ async function getOneDriveToken() {
 function signClientPortalToken(cfg, clientId, phone) {
   const exp = Date.now() + 2 * 60 * 60 * 1000;
   const payload = `${clientId}|${phone}|${exp}`;
-  const sig = crypto.createHmac('sha256', cfg.serviceKey).update(payload).digest('hex');
+  const sig = signHmacWithRing(cfg, payload);
   return Buffer.from(`${payload}|${sig}`).toString('base64url');
 }
 
@@ -318,8 +469,7 @@ function verifyClientPortalToken(cfg, token) {
     if (parts.length !== 4) return null;
     const [clientId, phone, expStr, sig] = parts;
     if (!clientId || Date.now() > Number(expStr)) return null;
-    const expected = crypto.createHmac('sha256', cfg.serviceKey).update(`${clientId}|${phone}|${expStr}`).digest('hex');
-    if (!crypto.timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(sig, 'hex'))) return null;
+    if (!verifyHmacWithRing(cfg, `${clientId}|${phone}|${expStr}`, sig)) return null;
     return { clientId, phone };
   } catch {
     return null;
@@ -373,9 +523,7 @@ async function handleBootstrap(cfg, actor) {
       ...e,
       is_active: e.is_active ?? e.status !== 'Exited',
     };
-    if (!actor.isAdmin) {
-      delete base.managed_password;
-    }
+    delete base.managed_password;
     return base;
   });
   const empMap = new Map(normalizedEmployees.map((e) => [e.id, e]));
@@ -625,17 +773,58 @@ async function recordAttendancePunch(cfg, { employeeId, biometricUserId = null, 
 }
 
 module.exports = async function handler(req, res) {
+  const trace = getTraceContext(req, res);
   res.setHeader('Cache-Control', 'no-store');
   const cfg = getEnvConfig();
   if (!cfg.url || !cfg.serviceKey || !cfg.anonKey) {
+    logEvent({ level: 'error', route: '/api/pms', trace, status: 500, error: 'Supabase config incomplete' });
     return res.status(500).json({ error: 'Supabase server configuration incomplete' });
   }
 
   const body = parseBody(req);
   const action = String(req.query.action || body.action || 'bootstrap').trim();
+  const _origStatus = res.status.bind(res);
+  res.status = (code) => {
+    if (code >= 200) {
+      logEvent({ level: code >= 500 ? 'error' : 'info', route: '/api/pms', action, trace, status: code });
+    }
+    return _origStatus(code);
+  };
 
   if (action === 'onedrive-upload-session' && req.method === 'POST') {
     try {
+      const actor = await resolveActor(req, cfg);
+      const clientNameRaw = String(body.clientName || '').trim();
+      const phoneDigits = String(body.phone || '').replace(/\D/g, '');
+      if (!actor.authenticated) {
+        const botCheck = await checkBotProtection(req, cfg, body);
+        if (!botCheck.ok) {
+          return res.status(botCheck.status).json({ error: botCheck.error });
+        }
+        if (clientNameRaw.length < 2 || phoneDigits.length < 10) {
+          return res.status(400).json({ error: 'Valid client name and 10-digit phone number are required for portal uploads.' });
+        }
+        if (!checkRateLimit(`od-sess:${getClientIp(req)}`, 15, 10 * 60 * 1000)) {
+          return res.status(429).json({ error: 'Too many upload requests. Please try again in a few minutes.' });
+        }
+      }
+
+      const fileSize = Number(body.fileSize || 0);
+      if (fileSize > 100 * 1024 * 1024) {
+        return res.status(413).json({ error: 'File size exceeds 100 MB limit.' });
+      }
+
+      const rawFileName = String(body.fileName || `Document_${Date.now()}.pdf`).trim();
+      const extMatch = rawFileName.toLowerCase().match(/\.([a-z0-9]+)$/);
+      const allowedExts = new Set([
+        'pdf', 'jpg', 'jpeg', 'png', 'webp', 'doc', 'docx',
+        'xls', 'xlsx', 'csv', 'txt', 'zip', 'json', 'xml'
+      ]);
+      const dangerousExtRe = /\.(exe|dll|bat|cmd|ps1|sh|msi|vbs|js|mjs|cjs|php|py|rb|html|htm|svg|scr|com|jar)(?:\.|$)/i;
+      if (!extMatch || !allowedExts.has(extMatch[1]) || dangerousExtRe.test(rawFileName)) {
+        return res.status(400).json({ error: 'Unsupported or potentially dangerous file name/type. Upload PDF, Office, image, CSV, TXT, ZIP, JSON, or XML files only.' });
+      }
+
       const od = await getOneDriveToken();
       if (!od.configured) {
         return res.status(200).json({ configured: false });
@@ -645,18 +834,23 @@ module.exports = async function handler(req, res) {
       const safeSeg = (v, fallback) =>
         String(v || fallback)
           .trim()
+          .replace(/\.{2,}/g, '_')
           .replace(/[<>:"/\\|?*]/g, '_')
           .replace(/\s+/g, '_')
+          .replace(/^[._]+|[._]+$/g, '')
           .slice(0, 80) || fallback;
 
-      const clientSeg = safeSeg(body.clientName, 'Portal_Client');
+      const clientSeg = safeSeg(clientNameRaw, 'Portal_Client');
       const fy = `FY_${getIndianFyCode()}`;
       const catSeg = safeSeg(body.category, 'General_Documents');
-      const fileName = String(body.fileName || `Document_${Date.now()}.pdf`)
+      const fileName = rawFileName
+        .replace(/\.{2,}/g, '_')
         .replace(/[<>:"/\\|?*]/g, '_')
-        .slice(0, 120);
+        .replace(/^\.+/, '')
+        .slice(0, 120) || `Document_${Date.now()}.${extMatch[1]}`;
 
-      const drivePath = `${rootFolder}/${clientSeg}/${fy}/${catSeg}/${fileName}`;
+      const prefix = actor.authenticated ? rootFolder : `${rootFolder}/Portal_Uploads`;
+      const drivePath = `${prefix}/${clientSeg}/${fy}/${catSeg}/${fileName}`;
       const encodedPath = drivePath.split('/').map(encodeURIComponent).join('/');
       const sessRes = await fetch(
         `https://graph.microsoft.com/v1.0/me/drive/root:/${encodedPath}:/createUploadSession`,
@@ -691,6 +885,13 @@ module.exports = async function handler(req, res) {
 
   if (action === 'portal-upload' && req.method === 'POST') {
     try {
+      const botCheck = await checkBotProtection(req, cfg, body);
+      if (!botCheck.ok) {
+        return res.status(botCheck.status).json({ error: botCheck.error });
+      }
+      if (!checkRateLimit(`portal-upload:${getClientIp(req)}`, 15, 10 * 60 * 1000)) {
+        return res.status(429).json({ error: 'Too many submissions. Please try again in a few minutes.' });
+      }
       const clientName = String(body.clientName || '').trim();
       const phone = String(body.phone || '').trim();
       const email = String(body.email || '').trim() || null;
@@ -758,9 +959,17 @@ module.exports = async function handler(req, res) {
 
   if (action === 'client-doc-request-otp' && req.method === 'POST') {
     try {
+      const botCheck = await checkBotProtection(req, cfg, body);
+      if (!botCheck.ok) {
+        return res.status(botCheck.status).json({ error: botCheck.error });
+      }
       const digits10 = String(body.phone || '').replace(/\D/g, '').slice(-10);
       if (digits10.length !== 10) {
         return res.status(400).json({ error: 'Please enter a valid 10-digit registered mobile number' });
+      }
+      const ip = getClientIp(req);
+      if (!checkRateLimit(`otp:ip:${ip}`, 10, 10 * 60 * 1000) || !checkRateLimit(`otp:ph:${digits10}`, 4, 10 * 60 * 1000)) {
+        return res.status(429).json({ error: 'Too many OTP requests. Please wait a few minutes and try again.' });
       }
       const clients = await sbRest(cfg, 'clients?select=id,name,phone,email,is_active&is_active=eq.true');
       const client = (clients || []).find((c) => String(c.phone || '').replace(/\D/g, '').slice(-10) === digits10);
@@ -818,22 +1027,30 @@ module.exports = async function handler(req, res) {
     }
   }
 
+  if (action === 'client-doc-logout' && req.method === 'POST') {
+    clearClientDocCookie(res);
+    return res.status(200).json({ ok: true });
+  }
+
   if (action === 'client-doc-verify-otp' && req.method === 'POST') {
     try {
       const { challengeId, otpCode } = body;
-      if (!challengeId || !otpCode) {
-        return res.status(400).json({ error: 'challengeId and 6-digit OTP required' });
+      if (!isValidUuid(challengeId) || !/^\d{6}$/.test(String(otpCode || '').trim())) {
+        return res.status(400).json({ error: 'Valid challengeId UUID and 6-digit OTP required' });
       }
       const rows = await sbRest(cfg, `otp_verifications?select=*&id=eq.${encodeURIComponent(challengeId)}&limit=1`);
       const ch = rows?.[0];
       if (!ch || ch.purpose !== 'client_doc_access') {
         return res.status(400).json({ error: 'Invalid OTP challenge' });
       }
+      if (Number(ch.failed_attempts || 0) >= MAX_OTP_ATTEMPTS) {
+        return res.status(429).json({ error: 'Challenge locked due to too many failed attempts. Request a new OTP.' });
+      }
       if (ch.consumed_at || new Date(ch.expires_at).getTime() < Date.now()) {
         return res.status(400).json({ error: 'OTP expired or already used' });
       }
       if (!verifyOtp(String(otpCode).trim(), ch.otp_hash)) {
-        return res.status(400).json({ error: 'Incorrect 6-digit OTP' });
+        return await handleFailedOtpAttempt(cfg, ch, res, 'Incorrect 6-digit OTP');
       }
       await sbRest(cfg, `otp_verifications?id=eq.${encodeURIComponent(ch.id)}`, {
         method: 'PATCH',
@@ -847,7 +1064,8 @@ module.exports = async function handler(req, res) {
         `client_documents?select=id,fy_code,category,title,file_name,storage_provider,created_at&client_id=eq.${encodeURIComponent(client.id)}&folder_type=eq.Final_Shareable&order=created_at.desc`
       ).catch(() => []);
       const token = signClientPortalToken(cfg, client.id, client.phone || '');
-      return res.status(200).json({ ok: true, token, client, documents: docs || [] });
+      setClientDocCookie(res, token);
+      return res.status(200).json({ ok: true, client, documents: docs || [] });
     } catch (err) {
       return res.status(500).json({ error: err.message });
     }
@@ -855,7 +1073,8 @@ module.exports = async function handler(req, res) {
 
   if (action === 'client-doc-list' && (req.method === 'GET' || req.method === 'POST')) {
     try {
-      const token = req.query.token || body.token || '';
+      const cookies = parseCookies(req);
+      const token = cookies[CLIENT_DOC_COOKIE] || req.query.token || body.token || '';
       const claims = verifyClientPortalToken(cfg, token);
       if (!claims) return res.status(401).json({ error: 'Session expired. Verify OTP again.' });
       const docs = await sbRest(
@@ -870,7 +1089,8 @@ module.exports = async function handler(req, res) {
 
   if (action === 'client-doc-download' && req.method === 'POST') {
     try {
-      const claims = verifyClientPortalToken(cfg, body.token || '');
+      const cookies = parseCookies(req);
+      const claims = verifyClientPortalToken(cfg, cookies[CLIENT_DOC_COOKIE] || body.token || '');
       if (!claims) return res.status(401).json({ error: 'Session expired. Verify OTP again.' });
       const docId = String(body.documentId || '').trim();
       if (!docId) return res.status(400).json({ error: 'documentId required' });
@@ -932,11 +1152,17 @@ module.exports = async function handler(req, res) {
   }
 
   if (action === 'biometric-punch' && req.method === 'POST') {
-    const bridgeSecret = process.env.TALLY_BRIDGE_TOKEN || 'ks_tally_secret_2026';
-    const xBridge = req.headers['x-bridge-token'] || body.bridgeToken || '';
+    const bridgeSecret = process.env.TALLY_BRIDGE_TOKEN || '';
+    const xBridge = String(req.headers['x-bridge-token'] || body.bridgeToken || '');
     const authHdr = req.headers.authorization || '';
+    const matchesBridge = (() => {
+      if (!bridgeSecret || !xBridge) return false;
+      const a = Buffer.from(xBridge, 'utf8');
+      const b = Buffer.from(bridgeSecret, 'utf8');
+      return a.length === b.length && crypto.timingSafeEqual(a, b);
+    })();
     const isTrustedBridge = Boolean(
-      xBridge === bridgeSecret ||
+      matchesBridge ||
       (cfg.cronSecret && authHdr === `Bearer ${cfg.cronSecret}`)
     );
     if (!isTrustedBridge) {
@@ -985,10 +1211,29 @@ module.exports = async function handler(req, res) {
   try {
     if (action === 'bootstrap' && req.method === 'GET') {
       const payload = await handleBootstrap(cfg, actor);
-      return res.status(200).json(payload);
+      const pagination = parsePagination(req.query || {}, 50, 200);
+      if (pagination.requested) {
+        const pagedTasks = paginateArray(payload.clientTasks || [], pagination);
+        const pagedClients = paginateArray(payload.clients || [], pagination);
+        const pagedInvoices = paginateArray(payload.invoices || [], pagination);
+        const pagedLogs = paginateArray(payload.taskLogs || [], pagination);
+        payload.clientTasks = pagedTasks.items;
+        payload.clients = pagedClients.items;
+        payload.invoices = pagedInvoices.items;
+        payload.taskLogs = pagedLogs.items;
+        payload.pagination = {
+          clientTasks: pagedTasks.pagination,
+          clients: pagedClients.pagination,
+          invoices: pagedInvoices.pagination,
+          taskLogs: pagedLogs.pagination,
+        };
+      }
+      res.setHeader('Vary', 'Authorization');
+      return respondWithETag(req, res, payload, 'private, max-age=0, must-revalidate');
     }
 
     if (action === 'create-task' && req.method === 'POST') {
+      if (!actor.isAdmin) return res.status(403).json({ error: 'Only Admin can create tasks' });
       const clientId = String(body.clientId || '').trim();
       const taskMasterId = Number(body.taskMasterId);
       const assigneeId = body.assigneeId ? String(body.assigneeId) : null;
@@ -1036,6 +1281,9 @@ module.exports = async function handler(req, res) {
     }
 
     if (action === 'request-time-otp' && req.method === 'POST') {
+      if (!checkRateLimit(`time-otp:${actor.userId}`, 5, 10 * 60 * 1000)) {
+        return res.status(429).json({ error: 'Too many OTP requests. Please wait a few minutes.' });
+      }
       const clientTaskId = String(body.clientTaskId || '').trim();
       const requestedMinutes = Math.max(1, Math.round(Number(body.requestedMinutes || 0)));
       if (!clientTaskId) {
@@ -1121,11 +1369,14 @@ module.exports = async function handler(req, res) {
       );
       const ch = Array.isArray(rows) ? rows[0] : null;
       if (!ch) return res.status(400).json({ error: 'No active OTP found. Please request a new OTP.' });
+      if (Number(ch.failed_attempts || 0) >= MAX_OTP_ATTEMPTS) {
+        return res.status(429).json({ error: 'Challenge locked due to too many failed attempts. Request a new OTP.' });
+      }
       if (new Date(ch.expires_at).getTime() < Date.now()) {
         return res.status(400).json({ error: 'OTP expired (10 min limit). Please request a new OTP.' });
       }
       if (!verifyOtp(otp, ch.otp_hash)) {
-        return res.status(400).json({ error: 'Invalid 6-digit OTP.' });
+        return await handleFailedOtpAttempt(cfg, ch, res, 'Invalid 6-digit OTP');
       }
 
       await sbRest(cfg, `otp_verifications?id=eq.${ch.id}`, {
@@ -1208,7 +1459,8 @@ module.exports = async function handler(req, res) {
     }
 
     if (action === 'reassign' && req.method === 'POST') {
-      if (!body.clientTaskId) return res.status(400).json({ error: 'clientTaskId required' });
+      if (!actor.isAdmin) return res.status(403).json({ error: 'Only Admin can reassign tasks' });
+      if (!isValidUuid(body.clientTaskId)) return res.status(400).json({ error: 'Valid clientTaskId UUID required' });
       const task = await sbRpc(cfg, 'reassign_client_task', {
         p_client_task_id: String(body.clientTaskId),
         p_new_assignee_id: body.newAssigneeId ? String(body.newAssigneeId) : null,
@@ -1280,21 +1532,53 @@ module.exports = async function handler(req, res) {
     }
 
     if (action === 'notification-read' && req.method === 'POST') {
-      if (body.all) {
-        await sbRest(cfg, 'admin_notifications?is_read=eq.false', {
-          method: 'PATCH',
-          body: { is_read: true },
-        });
-      } else if (body.notificationId) {
-        await sbRest(cfg, `admin_notifications?id=eq.${encodeURIComponent(String(body.notificationId))}`, {
-          method: 'PATCH',
-          body: { is_read: true },
-        });
+      if (actor.isAdmin) {
+        if (body.all) {
+          await sbRest(cfg, 'admin_notifications?is_read=eq.false', {
+            method: 'PATCH',
+            body: { is_read: true },
+          });
+        } else if (body.notificationId) {
+          if (!isValidUuid(body.notificationId)) return res.status(400).json({ error: 'Valid notificationId UUID required' });
+          await sbRest(cfg, `admin_notifications?id=eq.${encodeURIComponent(String(body.notificationId))}`, {
+            method: 'PATCH',
+            body: { is_read: true },
+          });
+        }
+        return res.status(200).json({ ok: true });
       }
+      // Employees may only mark notifications explicitly addressed to their own employeeId or userId.
+      const ownFilter = actor.employeeId
+        ? `or=(recipient_employee_id.eq.${encodeURIComponent(actor.employeeId)},recipient_user_id.eq.${encodeURIComponent(actor.userId)})`
+        : `recipient_user_id=eq.${encodeURIComponent(actor.userId)}`;
+      if (body.all) {
+        await sbRest(cfg, `admin_notifications?is_read=eq.false&${ownFilter}`, {
+          method: 'PATCH',
+          body: { is_read: true },
+        });
+        return res.status(200).json({ ok: true });
+      }
+      if (!isValidUuid(body.notificationId)) {
+        return res.status(400).json({ error: 'Valid notificationId UUID required' });
+      }
+      const existing = await sbRest(cfg, `admin_notifications?select=id,recipient_employee_id,recipient_user_id&id=eq.${encodeURIComponent(String(body.notificationId))}&limit=1`);
+      const notif = existing?.[0];
+      if (!notif) return res.status(404).json({ error: 'Notification not found' });
+      const ownsIt =
+        (actor.employeeId && String(notif.recipient_employee_id || '') === String(actor.employeeId)) ||
+        (actor.userId && String(notif.recipient_user_id || '') === String(actor.userId));
+      if (!ownsIt) {
+        return res.status(403).json({ error: 'You can only mark your own notifications as read' });
+      }
+      await sbRest(cfg, `admin_notifications?id=eq.${encodeURIComponent(String(body.notificationId))}`, {
+        method: 'PATCH',
+        body: { is_read: true },
+      });
       return res.status(200).json({ ok: true });
     }
 
     if (action === 'notification-create' && req.method === 'POST') {
+      if (!actor.isAdmin) return res.status(403).json({ error: 'Only Admin can create notifications' });
       const title = String(body.title || '').trim();
       const message = String(body.message || '').trim() || title;
       const eventDate = String(body.eventDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
@@ -1350,6 +1634,7 @@ module.exports = async function handler(req, res) {
     }
 
     if (action === 'client-doc-save' && req.method === 'POST') {
+      if (!actor.isAdmin) return res.status(403).json({ error: 'Only Admin can save client vault documents' });
       const clientId = String(body.clientId || '').trim();
       const title = String(body.title || '').trim();
       const fileName = String(body.fileName || '').trim();
@@ -1396,33 +1681,31 @@ module.exports = async function handler(req, res) {
       if (!actor.isAdmin) return res.status(403).json({ error: 'Only Admin can manage staff passwords' });
       const employeeId = String(body.employeeId || '').trim();
       const newPassword = String(body.password || '').trim();
-      if (!employeeId || newPassword.length < 6) {
-        return res.status(400).json({ error: 'employeeId and password (min 6 chars) required' });
+      if (!employeeId || newPassword.length < 8) {
+        return res.status(400).json({ error: 'employeeId and password (min 8 chars) required' });
       }
       const rows = await sbRest(cfg, `employees?select=id,auth_user_id,work_email&id=eq.${encodeURIComponent(employeeId)}&limit=1`);
       const emp = rows?.[0];
       if (!emp) return res.status(404).json({ error: 'Employee not found' });
-
-      let authUpdated = false;
-      if (emp.auth_user_id) {
-        const authRes = await fetch(`${cfg.url}/auth/v1/admin/users/${encodeURIComponent(emp.auth_user_id)}`, {
-          method: 'PUT',
-          headers: {
-            apikey: cfg.serviceKey,
-            Authorization: `Bearer ${cfg.serviceKey}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ password: newPassword }),
-        });
-        authUpdated = authRes.ok;
+      if (!emp.auth_user_id) {
+        return res.status(400).json({ error: 'This employee does not have a linked Supabase Auth login yet. Create their login first.' });
       }
 
-      const updated = await sbRest(cfg, `employees?id=eq.${encodeURIComponent(employeeId)}`, {
-        method: 'PATCH',
-        prefer: 'return=representation',
-        body: { managed_password: newPassword },
+      const authRes = await fetch(`${cfg.url}/auth/v1/admin/users/${encodeURIComponent(emp.auth_user_id)}`, {
+        method: 'PUT',
+        headers: {
+          apikey: cfg.serviceKey,
+          Authorization: `Bearer ${cfg.serviceKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ password: newPassword }),
       });
-      return res.status(200).json({ employee: Array.isArray(updated) ? updated[0] : updated, authUpdated });
+      if (!authRes.ok) {
+        const authErr = await authRes.json().catch(() => ({}));
+        return res.status(authRes.status).json({ error: authErr.msg || authErr.message || 'Failed to update Supabase Auth password' });
+      }
+
+      return res.status(200).json({ ok: true, authUpdated: true });
     }
 
     if (action === 'training-video-save' && req.method === 'POST') {
@@ -1550,6 +1833,9 @@ module.exports = async function handler(req, res) {
     }
 
     if (action === 'bank-audit-request-otp' && req.method === 'POST') {
+      if (!checkRateLimit(`bank-otp:${actor.userId}`, 5, 10 * 60 * 1000)) {
+        return res.status(429).json({ error: 'Too many OTP requests. Please wait a few minutes.' });
+      }
       const empId = actor.employeeId;
       if (!empId) return res.status(400).json({ error: 'Employee profile required' });
       const bankOrClientName = String(body.bankOrClientName || '').trim();
@@ -1599,16 +1885,22 @@ module.exports = async function handler(req, res) {
       const empId = actor.employeeId;
       if (!empId) return res.status(400).json({ error: 'Employee profile required' });
       const { challengeId, otpCode, bankOrClientName, notes } = body;
+      if (!isValidUuid(challengeId)) {
+        return res.status(400).json({ error: 'Valid challengeId UUID required' });
+      }
       const rows = await sbRest(cfg, `otp_verifications?select=*&id=eq.${encodeURIComponent(challengeId)}&limit=1`);
       const ch = rows?.[0];
       if (!ch || ch.purpose !== 'bank_audit_checkin' || ch.target_id !== String(empId)) {
         return res.status(400).json({ error: 'Invalid Bank Audit OTP challenge' });
       }
+      if (Number(ch.failed_attempts || 0) >= MAX_OTP_ATTEMPTS) {
+        return res.status(429).json({ error: 'Challenge locked due to too many failed attempts. Request a new OTP.' });
+      }
       if (ch.consumed_at || new Date(ch.expires_at).getTime() < Date.now()) {
         return res.status(400).json({ error: 'OTP expired or already used' });
       }
       if (!verifyOtp(String(otpCode || '').trim(), ch.otp_hash)) {
-        return res.status(400).json({ error: 'Incorrect 6-digit CA OTP' });
+        return await handleFailedOtpAttempt(cfg, ch, res, 'Incorrect 6-digit CA OTP');
       }
       await sbRest(cfg, `otp_verifications?id=eq.${encodeURIComponent(ch.id)}`, {
         method: 'PATCH',
@@ -1704,6 +1996,7 @@ module.exports = async function handler(req, res) {
     }
 
     if (action === 'sync-upcoming-due-alerts' && req.method === 'POST') {
+      if (!actor.isAdmin) return res.status(403).json({ error: 'Only Admin can sync due alerts' });
       const todayIso = new Date().toISOString().slice(0, 10);
       const todayMs = new Date(`${todayIso}T00:00:00Z`).getTime();
       const [tasks, masters, clients, existingNotifs] = await Promise.all([
@@ -1717,6 +2010,8 @@ module.exports = async function handler(req, res) {
       const existingTitles = new Set((existingNotifs || []).map((n) => n.title));
       let created = 0;
 
+      const toInsert = [];
+
       for (const t of tasks || []) {
         if (!t.due_date) continue;
         const daysLeft = Math.round((new Date(`${String(t.due_date).slice(0, 10)}T00:00:00Z`).getTime() - todayMs) / 86400000);
@@ -1725,23 +2020,23 @@ module.exports = async function handler(req, res) {
         const tName = mMap.get(t.task_master_id) || 'Task';
         const title = `${daysLeft < 0 ? 'OVERDUE' : daysLeft === 0 ? 'DUE TODAY' : `Due in ${daysLeft}d`}: ${tName} — ${cName}`;
         if (existingTitles.has(title)) continue;
-        await sbRest(cfg, 'admin_notifications', {
-          method: 'POST',
-          prefer: 'return=minimal',
-          body: {
-            kind: 'task_due',
-            title,
-            message: `Due date: ${t.due_date} (${t.status})`,
-            client_id: t.client_id,
-            client_name: cName,
-            event_date: String(t.due_date).slice(0, 10),
-            priority: daysLeft <= 1 ? 1 : 2,
-            is_read: false,
-          },
-        }).catch(() => null);
+        existingTitles.add(title);
+        toInsert.push({
+          kind: 'task_due',
+          title,
+          message: `Due date: ${t.due_date} (${t.status})`,
+          client_id: t.client_id,
+          client_name: cName,
+          event_date: String(t.due_date).slice(0, 10),
+          priority: daysLeft <= 1 ? 1 : 2,
+          is_read: false,
+        });
         created += 1;
       }
-      return res.status(200).json({ ok: true, created });
+      if (toInsert.length) {
+        await sbBatchInsert(cfg, 'admin_notifications', toInsert, 50);
+      }
+      return res.status(200).json({ ok: true, created, batched: true });
     }
 
     if (action === 'portal-presence' && req.method === 'POST') {
@@ -1790,7 +2085,12 @@ module.exports = async function handler(req, res) {
     }
 
     if (action === 'send-invoice-email' && req.method === 'POST') {
+      if (!actor.isAdmin) return res.status(403).json({ error: 'Only Admin can send invoice emails' });
+      if (!checkRateLimit(`inv-email:${actor.userId}`, 20, 10 * 60 * 1000)) {
+        return res.status(429).json({ error: 'Email rate limit reached. Please wait a few minutes.' });
+      }
       const toEmail = String(body.email || '').trim();
+      if (!isValidEmail(toEmail)) return res.status(400).json({ error: 'Valid recipient email required' });
       const clientName = String(body.clientName || 'Valued Client').trim();
       const invoiceNumber = String(body.invoiceNumber || 'Invoice').trim();
       const total = Number(body.total || 0).toFixed(2);
@@ -1840,6 +2140,7 @@ module.exports = async function handler(req, res) {
     }
 
     if (action === 'bulk-import-excel' && req.method === 'POST') {
+      if (!actor.isAdmin) return res.status(403).json({ error: 'Only Admin can bulk import clients' });
       const rows = Array.isArray(body.rows) ? body.rows.slice(0, 200) : [];
       if (!rows.length) return res.status(400).json({ error: 'No rows provided for import' });
       const existingClients = await sbRest(cfg, 'clients?select=id,name,phone').catch(() => []);
@@ -1847,17 +2148,15 @@ module.exports = async function handler(req, res) {
       let createdClients = 0;
       let skipped = 0;
 
+      const newClients = [];
+
       for (const r of rows) {
         const name = String(r.clientName || r.name || r.Client || r.Name || '').trim();
-        if (!name) {
+        if (!name || byName.has(name.toLowerCase())) {
           skipped += 1;
           continue;
         }
-        if (byName.has(name.toLowerCase())) {
-          skipped += 1;
-          continue;
-        }
-        const newId = `xls-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+        const newId = `xls-${Date.now()}-${createdClients}-${Math.floor(Math.random() * 1000)}`;
         const clientRow = {
           id: newId,
           name,
@@ -1869,11 +2168,14 @@ module.exports = async function handler(req, res) {
           status: 'Active',
           is_active: true,
         };
-        await sbRest(cfg, 'clients', { method: 'POST', prefer: 'return=minimal', body: clientRow }).catch(() => null);
+        newClients.push(clientRow);
         byName.set(name.toLowerCase(), clientRow);
         createdClients += 1;
       }
-      return res.status(200).json({ ok: true, createdClients, skipped, totalReceived: rows.length });
+      if (newClients.length) {
+        await sbBatchInsert(cfg, 'clients', newClients, 50);
+      }
+      return res.status(200).json({ ok: true, createdClients, skipped, totalReceived: rows.length, batched: true });
     }
 
     if (action === 'sop' && req.method === 'PATCH') {
@@ -1939,6 +2241,13 @@ module.exports = async function handler(req, res) {
 
     if (action === 'create-invoice' && req.method === 'POST') {
       if (!actor.isAdmin) return res.status(403).json({ error: 'Only Admin can issue invoices' });
+      const idempotencyKey = getIdempotencyKey(req, body);
+      if (idempotencyKey) {
+        const dup = await sbRest(cfg, `invoices?select=*&id=eq.${encodeURIComponent(`INV-IDEMP-${idempotencyKey}`)}&limit=1`).catch(() => []);
+        if (Array.isArray(dup) && dup[0]) {
+          return res.status(200).json({ invoice: dup[0], idempotentReplay: true });
+        }
+      }
       const { invoiceType, billingEntityId, clientId, lineItems, gstMode, dueDate, convertFromProformaId, pushToTally } = body;
       if (!invoiceType || !billingEntityId || !clientId || !Array.isArray(lineItems) || !lineItems.length) {
         return res.status(400).json({ error: 'invoiceType, billingEntityId, clientId, and lineItems are required' });
@@ -2027,6 +2336,9 @@ module.exports = async function handler(req, res) {
 
     if (action === 'otp-request' && req.method === 'POST') {
       if (!actor.isAdmin) return res.status(403).json({ error: 'Only Admin can verify settlements' });
+      if (!checkRateLimit(`settle-otp:${actor.userId}`, 5, 10 * 60 * 1000)) {
+        return res.status(429).json({ error: 'Too many OTP requests. Please wait a few minutes.' });
+      }
       const { invoiceId, action: purpose } = body;
       if (!invoiceId || !['mark_settled', 'unmark', 'edit_payment'].includes(purpose)) {
         return res.status(400).json({ error: 'Valid invoiceId and action required' });
@@ -2059,6 +2371,9 @@ module.exports = async function handler(req, res) {
     if (action === 'otp-verify' && req.method === 'POST') {
       if (!actor.isAdmin) return res.status(403).json({ error: 'Only Admin can confirm settlement' });
       const { challengeId, otpCode, invoiceId, action: purpose, paymentMode, paymentReference } = body;
+      if (!isValidUuid(challengeId)) {
+        return res.status(400).json({ error: 'Valid challengeId UUID required' });
+      }
       const rows = await sbRest(
         cfg,
         `otp_verifications?select=*&id=eq.${encodeURIComponent(challengeId)}&limit=1`
@@ -2067,11 +2382,14 @@ module.exports = async function handler(req, res) {
       if (!ch || ch.target_id !== invoiceId || ch.purpose !== purpose) {
         return res.status(400).json({ error: 'Invalid OTP challenge' });
       }
+      if (Number(ch.failed_attempts || 0) >= MAX_OTP_ATTEMPTS) {
+        return res.status(429).json({ error: 'Challenge locked due to too many failed attempts. Request a new OTP.' });
+      }
       if (ch.consumed_at || new Date(ch.expires_at).getTime() < Date.now()) {
         return res.status(400).json({ error: 'OTP expired or already used' });
       }
       if (!verifyOtp(String(otpCode || ''), ch.otp_hash)) {
-        return res.status(400).json({ error: 'Incorrect 6-digit Email OTP' });
+        return await handleFailedOtpAttempt(cfg, ch, res, 'Incorrect 6-digit Email OTP');
       }
 
       await sbRest(cfg, `otp_verifications?id=eq.${encodeURIComponent(ch.id)}`, {
@@ -2100,6 +2418,7 @@ module.exports = async function handler(req, res) {
     }
 
     if (action === 'whatsapp' && req.method === 'POST') {
+      if (!actor.isAdmin) return res.status(403).json({ error: 'Only Admin can queue WhatsApp messages' });
       const phone = String(body.phone || '').replace(/\D/g, '');
       const message = String(body.message || '').trim();
       const clientName = String(body.clientName || 'Client').trim();

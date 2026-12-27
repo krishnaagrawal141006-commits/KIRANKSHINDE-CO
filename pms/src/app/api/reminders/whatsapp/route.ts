@@ -33,12 +33,12 @@ export async function POST(request: Request) {
     const customMsg = typeof body.message === 'string' && body.message.trim() ? body.message : built.message;
 
     const bridgeBase = (process.env.TALLY_BRIDGE_URL || 'https://kirankshinde-co.vercel.app').replace(/\/+$/, '');
-    const bridgeToken = process.env.TALLY_BRIDGE_TOKEN || 'ks_tally_secret_2026';
+    const bridgeToken = process.env.TALLY_BRIDGE_TOKEN || '';
 
     let queuedToHost = false;
     let hostNote = `Prepared WhatsApp client data reminder using ODS sheet "${built.sheet.sheetName}".`;
 
-    if (phone.length >= 10 && process.env.PMS_ALLOW_EXTERNAL_WA_PUSH === 'true') {
+    if (phone.length >= 10 && process.env.PMS_ALLOW_EXTERNAL_WA_PUSH === 'true' && bridgeToken) {
       const pushRes = await fetch(`${bridgeBase}/api/tally/whatsapp`, {
         method: 'POST',
         headers: {

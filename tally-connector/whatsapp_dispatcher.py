@@ -48,7 +48,7 @@ def log(level: str, msg: str) -> None:
 def load_config() -> dict:
     defaults = {
         "siteUrl": "https://kirankshinde-co.vercel.app",
-        "bridgeToken": "ks_tally_secret_2026",
+        "bridgeToken": os.environ.get("TALLY_BRIDGE_TOKEN", ""),
         "pollIntervalSeconds": 4,
     }
     if os.path.exists(CONFIG_PATH):

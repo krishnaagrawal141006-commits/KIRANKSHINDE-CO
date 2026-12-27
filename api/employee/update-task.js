@@ -13,21 +13,40 @@ module.exports = async function handler(req, res) {
   if (!check.ok) return res.status(401).json({ error: 'Session expired' });
   const user = await check.json();
 
+  const userEmail = String(user.email || '').trim().toLowerCase();
+  const admins = String(process.env.SUPABASE_ADMIN_EMAILS || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+  const isAdmin = admins.length > 0 && admins.includes(userEmail);
+
   const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
   const stage = String(body.stage || '');
   if (!body.taskId || !['todo', 'in-progress', 'in-review', 'completed'].includes(stage)) {
     return res.status(400).json({ error: 'Valid taskId and stage are required' });
   }
 
+  // Fetch existing task to verify ownership and read current remarks
+  const getRes = await fetch(
+    `${url}/rest/v1/compliance_tasks?id=eq.${encodeURIComponent(body.taskId)}&select=id,assigned_employee_email,remarks&limit=1`,
+    { headers: { apikey: key, Authorization: `Bearer ${key}` } }
+  );
+  const existing = await getRes.json().catch(() => ([]));
+  const task = Array.isArray(existing) ? existing[0] : null;
+  if (!task) {
+    return res.status(404).json({ error: 'Task not found' });
+  }
+
+  const assignedEmail = String(task.assigned_employee_email || '').trim().toLowerCase();
+  if (!isAdmin && assignedEmail !== userEmail) {
+    return res.status(403).json({ error: 'You can only update tasks assigned to you' });
+  }
+  if (!isAdmin && stage === 'completed') {
+    return res.status(403).json({ error: 'Only Admin can mark a task as completed. Submit for "in-review" instead.' });
+  }
+
   const updatePayload = { stage };
 
   // If employee sent a remark with this stage update
   if (body.remark && typeof body.remark === 'string' && body.remark.trim()) {
-    const getRes = await fetch(`${url}/rest/v1/compliance_tasks?id=eq.${encodeURIComponent(body.taskId)}&select=remarks`, {
-      headers: { apikey: key, Authorization: `Bearer ${key}` }
-    });
-    const existing = await getRes.json().catch(() => ([]));
-    let remarks = (existing && existing[0] && Array.isArray(existing[0].remarks)) ? existing[0].remarks : [];
+    const remarks = Array.isArray(task.remarks) ? [...task.remarks] : [];
     const now = new Date();
     const timeStr = `${now.getDate()} ${now.toLocaleString('default', { month: 'short' })} ${now.getFullYear()}, ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
     remarks.push({

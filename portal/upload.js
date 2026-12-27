@@ -19,6 +19,39 @@ document.addEventListener('DOMContentLoaded', () => {
   const successModal = document.getElementById('successModal');
 
   let queuedFiles = [];
+  const formLoadedAt = Date.now();
+  let uploadInProgress = false;
+
+  const hasUnsavedUpload = () => {
+    if (uploadInProgress) return true;
+    const notes = document.getElementById('docNotes')?.value?.trim() || '';
+    return queuedFiles.length > 0 || notes.length > 0;
+  };
+  window.addEventListener('beforeunload', (evt) => {
+    if (!hasUnsavedUpload()) return;
+    evt.preventDefault();
+    evt.returnValue = '';
+  });
+
+  const updateSubmitHint = () => {
+    const hint = document.getElementById('uploadBtnHint');
+    const btn = document.getElementById('submitUploadBtn');
+    if (!hint || !btn) return;
+    if (!navigator.onLine) {
+      btn.disabled = true;
+      btn.title = 'Internet connection is required to upload documents.';
+      hint.textContent = 'Offline: reconnect to the internet before uploading.';
+    } else if (uploadInProgress) {
+      btn.title = 'Upload in progress — please keep this tab open.';
+      hint.textContent = 'Uploading securely — do not close this tab.';
+    } else {
+      btn.disabled = false;
+      btn.title = '';
+      hint.textContent = queuedFiles.length ? `${queuedFiles.length} file(s) ready to upload.` : '';
+    }
+  };
+  window.addEventListener('online', updateSubmitHint);
+  window.addEventListener('offline', updateSubmitHint);
 
   // 2. Render Checklist for Selected Client
   function renderClientChecklist(clientId) {
@@ -191,6 +224,10 @@ document.addEventListener('DOMContentLoaded', () => {
       const submitBtn = uploadForm.querySelector('button[type="submit"]');
       const origBtnHtml = submitBtn ? submitBtn.innerHTML : '';
       const uploadedFiles = [];
+      const honeypotVal = document.getElementById('portalWebsite')?.value || '';
+      uploadInProgress = true;
+      updateSubmitHint();
+
       if (queuedFiles.length > 0) {
         const CHUNK_SIZE = 327680 * 10; // 3.125 MB (exact multiple of 320 KiB required by OneDrive)
         for (let fIdx = 0; fIdx < queuedFiles.length; fIdx++) {
@@ -203,7 +240,16 @@ document.addEventListener('DOMContentLoaded', () => {
             const sessRes = await fetch('/api/pms?action=onedrive-upload-session', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ clientName, category, period, fileName: file.name }),
+              body: JSON.stringify({
+                clientName,
+                phone: portalPhone,
+                category,
+                period,
+                fileName: file.name,
+                fileSize: file.size,
+                website: honeypotVal,
+                formLoadedAt,
+              }),
             });
             const sess = await sessRes.json().catch(() => ({}));
             if (sess.configured && sess.uploadUrl) {
@@ -263,10 +309,15 @@ document.addEventListener('DOMContentLoaded', () => {
             receiptId,
             files: queuedFiles.length ? queuedFiles.map((f) => f.name) : [firstFileName],
             uploadedFiles,
+            website: honeypotVal,
+            formLoadedAt,
           }),
         });
       } catch (syncErr) {
         console.warn('Portal cloud notification sync skipped:', syncErr);
+      } finally {
+        uploadInProgress = false;
+        updateSubmitHint();
       }
 
       // Update Client Checklist in memory to mark pending items as received

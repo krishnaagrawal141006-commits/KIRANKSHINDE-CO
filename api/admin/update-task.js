@@ -15,7 +15,7 @@ module.exports = async function handler(req, res) {
   const check = await fetch(`${url}/auth/v1/user`, { headers: { apikey: anon, Authorization: auth } });
   if (!check.ok) return res.status(401).json({ error: 'Admin session expired' });
   const admin = await check.json();
-  if (admins.length && !admins.includes(String(admin.email || '').toLowerCase())) {
+  if (!admins.length || !admins.includes(String(admin.email || '').toLowerCase())) {
     return res.status(403).json({ error: 'Only Main Admin can update tasks' });
   }
 

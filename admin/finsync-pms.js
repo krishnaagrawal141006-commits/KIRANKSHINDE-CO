@@ -134,16 +134,42 @@
     },
 
     async ensureLoaded(force = false) {
-      if (this.loading) return;
       if (this.state && !force) {
         this.renderAll();
         return;
       }
+      if (this._bootstrapController) {
+        try { this._bootstrapController.abort(); } catch {}
+      }
+      const controller = new AbortController();
+      this._bootstrapController = controller;
       this.loading = true;
       this.error = null;
       try {
-        const payload = await this.api('bootstrap', 'GET');
+        const token = await this.getToken();
+        const headers = {};
+        if (token) headers.Authorization = `Bearer ${token}`;
+        if (this._bootstrapEtag && this.state) {
+          headers['If-None-Match'] = this._bootstrapEtag;
+        }
+        const res = await fetch('/api/pms?action=bootstrap', {
+          method: 'GET',
+          headers,
+          signal: controller.signal,
+        });
+        if (res.status === 304 && this.state) {
+          this.updateBadges();
+          this.renderAll();
+          return;
+        }
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(payload.error || `Request failed (${res.status})`);
+        const etag = res.headers.get('ETag');
+        if (etag) this._bootstrapEtag = etag;
         this.state = payload;
+        try {
+          sessionStorage.setItem('ks_pms_bootstrap_cache', JSON.stringify(payload));
+        } catch {}
         if (!payload.actor?.isAdmin) {
           this.rolePreview = 'employee';
         }
@@ -168,10 +194,26 @@
         this.updateBadges();
         this.renderAll();
       } catch (err) {
+        if (err && err.name === 'AbortError') return;
+        if (!navigator.onLine) {
+          try {
+            const cached = JSON.parse(sessionStorage.getItem('ks_pms_bootstrap_cache') || 'null');
+            if (cached) {
+              this.state = cached;
+              this.error = 'Offline mode: displaying last synced workspace data.';
+              this.updateBadges();
+              this.renderAll();
+              return;
+            }
+          } catch {}
+        }
         this.error = err.message;
         this.renderAll();
       } finally {
-        this.loading = false;
+        if (this._bootstrapController === controller) {
+          this.loading = false;
+          this._bootstrapController = null;
+        }
       }
     },
 
@@ -447,7 +489,10 @@
         root.innerHTML = `<div class="admin-card" style="color:#b91c1c;">FinSync PMS Error: ${esc(this.error)}</div>`;
         return;
       }
-      if (!this.state) return;
+      if (!this.state) {
+        root.innerHTML = `<div style="display:grid;gap:12px;">${[1, 2, 3].map(() => `<div class="ks-skeleton-card"><div class="ks-skeleton" style="height:18px;width:38%;"></div><div class="ks-skeleton" style="height:14px;width:82%;"></div><div class="ks-skeleton" style="height:14px;width:64%;"></div></div>`).join('')}</div>`;
+        return;
+      }
 
       const allTasks = this.state.clientTasks || [];
       const billedHiddenCount = allTasks.filter((t) => t.billing_status === 'billed').length;
@@ -822,6 +867,11 @@
 
     setFilter(key, val) {
       this.board[key] = val;
+      if (key === 'search') {
+        clearTimeout(this._searchTimer);
+        this._searchTimer = setTimeout(() => this.renderBoard(), 180);
+        return;
+      }
       this.renderBoard();
     },
 
@@ -1496,9 +1546,10 @@
                 <label class="form-label-admin">Mandatory Work / Stage Remark</label>
                 <textarea id="pmsProgRemark" rows="3" class="form-input-admin" required placeholder="What was completed or awaited? (Required)" oninput="FinSyncPMS.validateProgressBtn()"></textarea>
               </div>
-              <div style="display:flex; justify-content:flex-end; gap:8px;">
+              <div style="display:flex; justify-content:flex-end; align-items:center; gap:10px; flex-wrap:wrap;">
+                <span id="pmsProgDisabledHint" style="font-size:0.75rem; color:#92400e; margin-right:auto;"></span>
                 <button type="button" class="btn-admin btn-admin-outline" onclick="FinSyncPMS.closeOverlay()">Cancel</button>
-                <button type="submit" id="pmsProgSubmitBtn" class="btn-admin btn-admin-primary" disabled>Save Progress</button>
+                <button type="submit" id="pmsProgSubmitBtn" class="btn-admin btn-admin-primary" disabled title="Run stopwatch (or verify CA OTP) and enter a remark to save.">Save Progress</button>
               </div>
             </form>
           </div>
@@ -1507,6 +1558,7 @@
       this.renderAdminSwUi();
       if (this.swInterval) clearInterval(this.swInterval);
       this.swInterval = setInterval(() => this.renderAdminSwUi(), 1000);
+      this.validateProgressBtn();
     },
 
     pickTimePreset(mins, btn) {
@@ -1522,15 +1574,26 @@
       const mins = Number(document.getElementById('pmsProgMins')?.value || 0);
       const remark = String(document.getElementById('pmsProgRemark')?.value || '').trim();
       const btn = document.getElementById('pmsProgSubmitBtn');
+      const hint = document.getElementById('pmsProgDisabledHint');
       const d = this.progressDraft || {};
       const timeAllowed = d.manualMode ? Boolean(d.otpVerified) : Boolean(d.appliedFromStopwatch);
+      const reasons = [];
+      if (d.manualMode && !d.otpVerified) reasons.push('Verify CA OTP');
+      else if (!d.manualMode && !d.appliedFromStopwatch) reasons.push('Apply stopwatch time');
+      if (!(mins > 0)) reasons.push('Enter minutes > 0');
+      if (!remark.length) reasons.push('Add a work remark');
+
       if (btn) {
-        btn.disabled = !(mins > 0 && remark.length > 0 && timeAllowed);
+        btn.disabled = reasons.length > 0;
+        btn.title = reasons.length ? `Required to enable: ${reasons.join(' • ')}` : 'Ready to save progress';
         if (d.manualMode && !d.otpVerified) {
           btn.textContent = 'Verify CA OTP to Save';
         } else {
           btn.textContent = 'Save Progress';
         }
+      }
+      if (hint) {
+        hint.textContent = reasons.length ? `Disabled: ${reasons.join(' • ')}` : '';
       }
     },
 
@@ -2538,18 +2601,17 @@
                 .map((emp) => {
                   const activeT = tasks.filter((t) => t.assignee_id === emp.id && t.status !== 'Completed').length;
                   const activeR = templates.filter((r) => r.assignee_id === emp.id && r.is_active).length;
-                  const hasPwd = Boolean(emp.managed_password);
+                  const hasAuth = Boolean(emp.auth_user_id);
                   return `
                     <tr>
                       <td><strong>${esc(emp.name)}</strong><div style="font-size:0.72rem; color:#64748b;">${esc(emp.designation || '')}</div></td>
                       <td>${esc(emp.work_email || '')}<div style="font-size:0.7rem; text-transform:uppercase; color:#64748b;">${esc(emp.role)}</div></td>
                       <td>
                         <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                          <code id="staffPwdMask_${esc(emp.id)}" data-shown="0" data-pwd="${esc(emp.managed_password || '')}" style="background:#f1f5f9; padding:3px 7px; border-radius:6px; font-size:0.76rem;">
-                            ${hasPwd ? '••••••••' : 'Not recorded'}
-                          </code>
-                          ${hasPwd ? `<button type="button" class="btn-admin btn-admin-outline" style="padding:3px 7px; font-size:0.72rem;" onclick="FinSyncPMS.toggleStaffPwd('${esc(emp.id)}')">Show</button>` : ''}
-                          <button type="button" class="btn-admin btn-admin-outline" style="padding:3px 7px; font-size:0.72rem;" onclick="FinSyncPMS.promptStaffPwd('${esc(emp.id)}', '${esc(emp.name)}')">Set/Reset</button>
+                          <span style="background:#f1f5f9; padding:3px 7px; border-radius:6px; font-size:0.74rem; color:#475569;">
+                            ${hasAuth ? 'Supabase Auth (Hidden)' : 'No Auth Linked'}
+                          </span>
+                          <button type="button" class="btn-admin btn-admin-outline" style="padding:3px 7px; font-size:0.72rem;" onclick="FinSyncPMS.promptStaffPwd('${esc(emp.id)}', '${esc(emp.name)}')">Reset Password</button>
                         </div>
                       </td>
                       <td>${emp.is_active ? `<span class="pms-badge pms-badge-paid">Active</span>` : `<span class="pms-badge">Exited (${esc(emp.exit_date || 'Disabled')})</span>`}</td>
@@ -2657,21 +2719,13 @@
       `;
     },
 
-    toggleStaffPwd(empId) {
-      const el = document.getElementById(`staffPwdMask_${empId}`);
-      if (!el) return;
-      const shown = el.getAttribute('data-shown') === '1';
-      el.textContent = shown ? '••••••••' : el.getAttribute('data-pwd') || 'Not recorded';
-      el.setAttribute('data-shown', shown ? '0' : '1');
-    },
-
     async promptStaffPwd(empId, empName) {
-      const pwd = window.prompt(`Enter new/managed login password for ${empName} (min 6 characters):`);
+      const pwd = window.prompt(`Enter new Supabase Auth password for ${empName} (min 8 characters):`);
       if (!pwd) return;
-      if (pwd.trim().length < 6) return alert('Password must be at least 6 characters.');
+      if (pwd.trim().length < 8) return alert('Password must be at least 8 characters.');
       try {
-        const res = await this.api('save-staff-password', 'POST', { employeeId: empId, password: pwd.trim() });
-        alert(`Password saved for ${empName}${res.authUpdated ? ' (Supabase Login Updated!)' : ' (Saved to Admin Ledger)'}.`);
+        await this.api('save-staff-password', 'POST', { employeeId: empId, password: pwd.trim() });
+        alert(`Supabase login password updated for ${empName}.`);
         await this.ensureLoaded(true);
       } catch (err) {
         alert(err.message);
@@ -3372,8 +3426,11 @@
 
     onVaultOdsSearchInput(val) {
       this.vault.odsSearchQuery = val;
-      const box = document.getElementById('pmsVaultOdsSearchResults');
-      if (box) box.innerHTML = this.renderOdsSearchResultsHtml(val);
+      clearTimeout(this._vaultSearchTimer);
+      this._vaultSearchTimer = setTimeout(() => {
+        const box = document.getElementById('pmsVaultOdsSearchResults');
+        if (box) box.innerHTML = this.renderOdsSearchResultsHtml(val);
+      }, 180);
     },
 
     setVaultSearchChip(term) {
@@ -3418,8 +3475,11 @@
 
     onDrawerOdsSearchInput(val) {
       this.drawer.odsSearchQuery = val;
-      const box = document.getElementById('pmsDrawerOdsSearchResults');
-      if (box) box.innerHTML = val.trim() ? this.renderDrawerSearchResultsHtml(val, this.drawer.taskId) : '';
+      clearTimeout(this._drawerSearchTimer);
+      this._drawerSearchTimer = setTimeout(() => {
+        const box = document.getElementById('pmsDrawerOdsSearchResults');
+        if (box) box.innerHTML = val.trim() ? this.renderDrawerSearchResultsHtml(val, this.drawer.taskId) : '';
+      }, 180);
     },
 
     renderDrawerSearchResultsHtml(query, taskId) {
@@ -3700,12 +3760,23 @@
     },
 
     async markNotificationRead(notificationId, all) {
+      const notifs = this.state?.notifications || [];
+      const prevStates = notifs.map((n) => ({ id: n.id, is_read: n.is_read }));
+      notifs.forEach((n) => {
+        if (all || String(n.id) === String(notificationId)) n.is_read = true;
+      });
+      this.updateBadges();
+      this.openNotificationsDrawer();
       try {
         await this.api('notification-read', 'POST', { notificationId, all });
-        await this.ensureLoaded(true);
-        this.openNotificationsDrawer();
       } catch (err) {
-        alert(err.message);
+        const prevMap = new Map(prevStates.map((p) => [p.id, p.is_read]));
+        notifs.forEach((n) => {
+          if (prevMap.has(n.id)) n.is_read = prevMap.get(n.id);
+        });
+        this.updateBadges();
+        this.openNotificationsDrawer();
+        alert(`Could not update notification: ${err.message}`);
       }
     },
 
@@ -4075,5 +4146,15 @@
       const token = await FinSyncPMS.getToken().catch(() => null);
       if (token) FinSyncPMS.ensureLoaded(true);
     }, 15000);
+
+    window.addEventListener('beforeunload', (evt) => {
+      const remark = document.getElementById('pmsProgRemark')?.value?.trim() || '';
+      const overlayOpen = Boolean(document.getElementById('pmsProgSubmitBtn'));
+      const swRunning = Boolean(FinSyncPMS.progressDraft && !FinSyncPMS.progressDraft.appliedFromStopwatch && FinSyncPMS.progressDraft.swStartedAt);
+      if (overlayOpen && (remark.length > 0 || swRunning)) {
+        evt.preventDefault();
+        evt.returnValue = '';
+      }
+    });
   });
 })();

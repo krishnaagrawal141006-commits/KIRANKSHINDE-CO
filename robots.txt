@@ -1,4 +1,9 @@
 User-agent: *
 Allow: /
+Disallow: /resource/
+Disallow: /admin/
+Disallow: /employee/
+Disallow: /portal/
+Disallow: /api/
 
 Sitemap: https://cakiran.co.in/sitemap.xml

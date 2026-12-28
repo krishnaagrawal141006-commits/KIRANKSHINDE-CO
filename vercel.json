@@ -18,6 +18,12 @@
       "schedule": "0 3 * * *"
     }
   ],
+  "redirects": [
+    { "source": "/resource/:path*.aspx", "destination": "/tax-updates.html", "statusCode": 301 },
+    { "source": "/resource/:path*.ASPX", "destination": "/tax-updates.html", "statusCode": 301 },
+    { "source": "/resource", "destination": "/knowledge-base.html", "statusCode": 301 },
+    { "source": "/resource/", "destination": "/knowledge-base.html", "statusCode": 301 }
+  ],
   "rewrites": [
     { "source": "/pay", "destination": "/pay.html" },
     { "source": "/api/tally/queue", "destination": "/api/tally?action=queue" },

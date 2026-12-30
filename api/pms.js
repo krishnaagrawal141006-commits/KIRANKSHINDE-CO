@@ -634,10 +634,10 @@ async function handleBootstrap(cfg, actor) {
   let pendingTimeOtps = [];
   if (actor.isAdmin) {
     try {
-      const nowIso = new Date().toISOString();
+      const twoHoursAgoIso = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
       const otpRows = await sbRest(
         cfg,
-        `otp_verifications?select=id,purpose,target_id,target_email,payload,expires_at,created_at&purpose=in.(manual_time_entry,bank_audit_checkin)&consumed_at=is.null&expires_at=gt.${encodeURIComponent(nowIso)}&order=created_at.desc`
+        `otp_verifications?select=id,purpose,target_id,target_email,payload,expires_at,created_at&purpose=in.(manual_time_entry,bank_audit_checkin)&consumed_at=is.null&created_at=gt.${encodeURIComponent(twoHoursAgoIso)}&order=created_at.desc`
       );
       pendingTimeOtps = Array.isArray(otpRows) ? otpRows : [];
     } catch {

@@ -493,6 +493,7 @@
       const root = document.getElementById('pmsOtpsRoot');
       if (!root || !this.state) return;
 
+      const isAdminActor = Boolean(this.state.actor?.isAdmin);
       const attendanceOtps = otps.filter((o) => o.purpose === 'bank_audit_checkin');
       const timeOtps = otps.filter((o) => o.purpose !== 'bank_audit_checkin');
 
@@ -504,6 +505,7 @@
           .map((o) => {
             const p = o.payload || {};
             const code = String(p.activeOtp || p.otp_code || '------');
+            const isExpired = new Date(o.expires_at).getTime() < Date.now();
             const expTime = new Date(o.expires_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
             const reqTime = o.created_at ? new Date(o.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '';
             const empName = p.employeeName || p.employee_name || 'Employee';
@@ -512,12 +514,15 @@
                 ? `Bank / Branch: ${p.bank_or_client_name || p.taskName || 'Bank Audit'}${p.notes ? ` • ${p.notes}` : ''}`
                 : `${p.clientName || ''} — ${p.taskName || p.task_name || 'Task'} (${Number(p.requestedMinutes || 0)} mins)`;
             return `
-              <div style="background:#fff; border:1px solid #e2e8f0; border-left:4px solid ${accent}; border-radius:12px; padding:14px 16px; display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:10px; box-shadow:0 2px 8px rgba(15,23,42,0.04);">
+              <div style="background:#fff; border:1px solid #e2e8f0; border-left:4px solid ${isExpired ? '#94a3b8' : accent}; border-radius:12px; padding:14px 16px; display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:10px; box-shadow:0 2px 8px rgba(15,23,42,0.04); opacity:${isExpired ? '0.72' : '1'};">
                 <div>
-                  <strong style="font-size:0.95rem; color:#0f172a;">${esc(empName)}</strong>
+                  <div style="display:flex; align-items:center; gap:6px;">
+                    <strong style="font-size:0.95rem; color:#0f172a;">${esc(empName)}</strong>
+                    <span class="pms-badge" style="font-size:0.65rem; background:${isExpired ? '#fee2e2' : '#dcfce7'}; color:${isExpired ? '#b91c1c' : '#15803d'};">${isExpired ? 'EXPIRED' : 'ACTIVE'}</span>
+                  </div>
                   <div style="font-size:0.8rem; color:#475569; margin-top:2px;">${esc(detail)}</div>
                   <div style="font-size:0.72rem; color:#64748b; margin-top:4px;">
-                    ${reqTime ? `Requested: ${esc(reqTime)} • ` : ''}Expires: <strong style="color:#b45309;">${esc(expTime)}</strong>
+                    ${reqTime ? `Requested: ${esc(reqTime)} • ` : ''}Expires: <strong style="color:${isExpired ? '#b91c1c' : '#b45309'};">${esc(expTime)}</strong>
                   </div>
                 </div>
                 <div style="display:flex; flex-direction:column; align-items:flex-end; gap:6px;">
@@ -544,6 +549,14 @@
             <i class="fa-solid fa-rotate"></i> Refresh OTPs
           </button>
         </div>
+
+        ${
+          !isAdminActor
+            ? `<div style="margin-bottom:14px; padding:12px 14px; border:1px solid #fcd34d; background:#fffbeb; color:#92400e; border-radius:10px; font-size:0.84rem;">
+                <strong>Admin Role Required:</strong> Logged in as <code>${esc(this.state.actor?.email || 'unknown')}</code> (non-admin). Please login with CA Admin email (e.g. <code>info@cakiran.co.in</code>) to view employee OTPs.
+              </div>`
+            : ''
+        }
 
         <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(380px, 1fr)); gap:16px;">
           <div class="admin-card" style="padding:18px;">
@@ -4199,7 +4212,7 @@
   document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('[data-target^="tab-pms-"]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        FinSyncPMS.ensureLoaded();
+        FinSyncPMS.ensureLoaded(btn.getAttribute('data-target') === 'tab-pms-otps');
       });
     });
 

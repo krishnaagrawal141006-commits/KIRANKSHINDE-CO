@@ -1563,9 +1563,7 @@
       if (!task) return;
       const overlay = document.getElementById('pmsOverlayRoot');
       if (!overlay) return;
-      this.progressDraft = { taskId, status: task.status, mins: 30 };
       const sw = this.loadAdminSw(taskId);
-      const preMins = sw.expired ? 480 : 30;
       const preMins = sw.expired ? 480 : (sw.elapsedSec > 0 && !sw.running ? Math.max(1, Math.round(sw.elapsedSec / 60)) : '');
       this.progressDraft = {
         taskId,
@@ -1580,11 +1578,9 @@
 
       overlay.innerHTML = `
         <div class="admin-modal-overlay active" style="z-index:12000;">
-          <div class="admin-modal" style="max-width:540px; width:95%;">
           <div class="admin-modal" style="max-width:560px; width:95%;">
             <div class="modal-header">
               <div>
-                <h3 style="margin:0;">Update Progress (Mandatory Time &amp; Remark)</h3>
                 <h3 style="margin:0;">Update Progress (Mandatory Stopwatch / CA OTP)</h3>
                 <small style="color:#64748b;">${esc(task.client_name)} — ${esc(task.task_name)}</small>
               </div>
@@ -1598,7 +1594,6 @@
                 </select>
               </div>
               <div class="form-group-admin">
-                <label class="form-label-admin">Live Task Stopwatch (Max 8h Cap) &amp; Time Spent (Minutes)</label>
                 <label class="form-label-admin">Live Task Stopwatch (Compulsory • Max 8h Cap)</label>
                 <div style="margin:6px 0 8px; padding:10px 12px; border:1px solid #cbd5e1; border-radius:10px; background:#f8fafc; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
                   <div style="display:flex; align-items:center; gap:8px;">
@@ -1619,10 +1614,8 @@
                 </div>
                 <div class="pms-preset-row">
                   ${TIME_PRESETS.map(
-                    (m) => `<button type="button" class="pms-preset-btn ${m === 30 ? 'active' : ''}" onclick="FinSyncPMS.pickTimePreset(${m}, this)">${m === 60 ? '1 hr' : `${m}m`}</button>`
                     (m) => `<button type="button" class="pms-preset-btn" onclick="FinSyncPMS.pickTimePreset(${m}, this)">+${m === 60 ? '1 hr' : `${m}m`}</button>`
                   ).join('')}
-                  <input type="number" id="pmsProgMins" min="1" max="1440" value="${preMins}" class="form-input-admin" style="width:95px;" oninput="FinSyncPMS.validateProgressBtn()">
                   <input type="number" id="pmsProgMins" min="1" max="480" value="${esc(preMins)}" placeholder="Run stopwatch" class="form-input-admin" style="width:125px;" oninput="FinSyncPMS.validateProgressBtn()">
                 </div>
                 <div id="pmsManualOtpBox" style="display:none; margin-top:10px; padding:12px; border:1px solid #fcd34d; background:#fffbeb; border-radius:10px; gap:8px;">

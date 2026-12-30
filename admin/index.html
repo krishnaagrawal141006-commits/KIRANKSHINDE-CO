@@ -69,6 +69,12 @@
             <span>Employee HR &amp; Payroll</span>
           </button>
 
+          <button class="nav-tab-btn" data-target="tab-pms-otps">
+            <i class="fa-solid fa-key" style="color: #f59e0b;"></i>
+            <span>Employee OTP Approvals</span>
+            <span class="nav-counter" id="pmsOtpCounterBadge" style="background: #f59e0b; display: none;">0</span>
+          </button>
+
           <button class="nav-tab-btn" data-target="tab-pms-vault">
             <i class="fa-solid fa-book-open" style="color: #38bdf8;"></i>
             <span>13 ODS Playbooks &amp; Vault</span>
@@ -1087,6 +1093,12 @@
       <section class="tab-content" id="tab-pms-hr">
         <div id="pmsHrRoot" class="pms-mount-root">
           <div class="admin-card">Loading Employee HR, Attendance, 5-Star Rating &amp; Payroll...</div>
+        </div>
+      </section>
+
+      <section class="tab-content" id="tab-pms-otps">
+        <div id="pmsOtpsRoot" class="pms-mount-root">
+          <div class="admin-card">Loading Employee Attendance &amp; Time Entry OTP Approvals...</div>
         </div>
       </section>
 

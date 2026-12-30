@@ -53,6 +53,7 @@
     error: null,
     rolePreview: 'admin',
     board: {
+      viewMode: 'kanban',
       viewMode: 'table',
       search: '',
       dept: 'all',
@@ -476,9 +477,92 @@
       this.renderBilling();
       this.renderTeam();
       this.renderHrPanel();
+      this.renderOtpApprovals();
       this.renderVault();
       this.renderSettings();
       if (this.drawer.open) this.renderDrawerOverlay();
+    },
+
+    renderOtpApprovals() {
+      const otps = this.state?.pendingTimeOtps || [];
+      const badge = document.getElementById('pmsOtpCounterBadge');
+      if (badge) {
+        badge.textContent = String(otps.length);
+        badge.style.display = otps.length > 0 ? 'inline-block' : 'none';
+      }
+      const root = document.getElementById('pmsOtpsRoot');
+      if (!root || !this.state) return;
+
+      const attendanceOtps = otps.filter((o) => o.purpose === 'bank_audit_checkin');
+      const timeOtps = otps.filter((o) => o.purpose !== 'bank_audit_checkin');
+
+      const renderOtpCards = (list, emptyMsg, accent) => {
+        if (!list.length) {
+          return `<div style="padding:20px; text-align:center; color:#64748b; border:1px dashed #cbd5e1; border-radius:12px; font-size:0.84rem;">${esc(emptyMsg)}</div>`;
+        }
+        return list
+          .map((o) => {
+            const p = o.payload || {};
+            const code = String(p.activeOtp || p.otp_code || '------');
+            const expTime = new Date(o.expires_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+            const reqTime = o.created_at ? new Date(o.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '';
+            const empName = p.employeeName || p.employee_name || 'Employee';
+            const detail =
+              o.purpose === 'bank_audit_checkin'
+                ? `Bank / Branch: ${p.bank_or_client_name || p.taskName || 'Bank Audit'}${p.notes ? ` • ${p.notes}` : ''}`
+                : `${p.clientName || ''} — ${p.taskName || p.task_name || 'Task'} (${Number(p.requestedMinutes || 0)} mins)`;
+            return `
+              <div style="background:#fff; border:1px solid #e2e8f0; border-left:4px solid ${accent}; border-radius:12px; padding:14px 16px; display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:10px; box-shadow:0 2px 8px rgba(15,23,42,0.04);">
+                <div>
+                  <strong style="font-size:0.95rem; color:#0f172a;">${esc(empName)}</strong>
+                  <div style="font-size:0.8rem; color:#475569; margin-top:2px;">${esc(detail)}</div>
+                  <div style="font-size:0.72rem; color:#64748b; margin-top:4px;">
+                    ${reqTime ? `Requested: ${esc(reqTime)} • ` : ''}Expires: <strong style="color:#b45309;">${esc(expTime)}</strong>
+                  </div>
+                </div>
+                <div style="display:flex; flex-direction:column; align-items:flex-end; gap:6px;">
+                  <span style="font-family:ui-monospace,monospace; font-size:1.25rem; font-weight:800; letter-spacing:3px; background:#0f172a; color:#fbbf24; padding:6px 12px; border-radius:8px;">${esc(code)}</span>
+                  <button type="button" class="btn-admin btn-admin-outline" style="padding:3px 9px; font-size:0.72rem;" onclick="navigator.clipboard?.writeText('${esc(code)}'); this.textContent='Copied!';">
+                    <i class="fa-regular fa-copy"></i> Copy OTP
+                  </button>
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+      };
+
+      root.innerHTML = `
+        <div class="pms-toolbar">
+          <div>
+            <h2 style="margin:0; font-size:1.18rem;">Employee Attendance &amp; Time Entry OTP Approvals</h2>
+            <p style="margin:3px 0 0; font-size:0.78rem; color:#64748b;">
+              Live 6-digit OTPs requested by employees for Bank Audit Attendance Check-In and Manual / Next-Day Time Logs.
+            </p>
+          </div>
+          <button type="button" class="btn-admin btn-admin-outline" onclick="FinSyncPMS.ensureLoaded(true)">
+            <i class="fa-solid fa-rotate"></i> Refresh OTPs
+          </button>
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(380px, 1fr)); gap:16px;">
+          <div class="admin-card" style="padding:18px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; border-bottom:1px solid #e2e8f0; padding-bottom:10px;">
+              <h3 style="margin:0; font-size:1rem; color:#1e3a8a;"><i class="fa-solid fa-building-columns"></i> Attendance / Bank Audit OTPs</h3>
+              <span class="pms-badge" style="background:#dbeafe; color:#1d4ed8;">${attendanceOtps.length} Pending</span>
+            </div>
+            ${renderOtpCards(attendanceOtps, 'No pending Attendance / Bank Audit OTP requests.', '#2563eb')}
+          </div>
+
+          <div class="admin-card" style="padding:18px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; border-bottom:1px solid #e2e8f0; padding-bottom:10px;">
+              <h3 style="margin:0; font-size:1rem; color:#92400e;"><i class="fa-solid fa-stopwatch"></i> Manual / Next-Day Time Entry OTPs</h3>
+              <span class="pms-badge" style="background:#fef3c7; color:#b45309;">${timeOtps.length} Pending</span>
+            </div>
+            ${renderOtpCards(timeOtps, 'No pending Manual / Next-Day Time Entry OTP requests.', '#f59e0b')}
+          </div>
+        </div>
+      `;
     },
 
     // ================= 1. TASK BOARD =================
@@ -693,6 +777,7 @@
             <input type="checkbox" ${this.board.includeBilled ? 'checked' : ''} onchange="FinSyncPMS.setFilter('includeBilled', this.checked)"> Include Billed History
           </label>
           <div style="margin-left:auto; display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="pms-tab-pill ${this.board.viewMode === 'kanban' ? 'active' : ''}" onclick="FinSyncPMS.setFilter('viewMode', 'kanban')">Active Kanban (${activeTasks.length})</button>
             <button type="button" class="pms-tab-pill ${this.board.viewMode === 'table' ? 'active' : ''}" onclick="FinSyncPMS.setFilter('viewMode', 'table')">Active Table (${activeTasks.length})</button>
             <button type="button" class="pms-tab-pill ${this.board.viewMode === 'completed' ? 'active' : ''}" style="${this.board.viewMode === 'completed' ? 'background:#059669; color:#fff;' : ''}" onclick="FinSyncPMS.setFilter('viewMode', 'completed')">Completed Tasks (${completedTasks.length})</button>
             <button type="button" class="pms-tab-pill ${this.board.viewMode === 'kanban' ? 'active' : ''}" onclick="FinSyncPMS.setFilter('viewMode', 'kanban')">Active Kanban (${activeTasks.length})</button>
@@ -1367,9 +1452,11 @@
       if (badge) badge.style.display = sw.expired ? 'inline-block' : 'none';
       if (sw.expired && minsInp) {
         minsInp.value = '480';
+        this.validateProgressBtn();
         this.progressDraft.appliedFromStopwatch = true;
       }
       if (btn) {
+        btn.disabled = Boolean(sw.expired);
         btn.disabled = Boolean(sw.expired) || manualMode;
         btn.innerHTML = sw.running
           ? '<i class="fa-solid fa-pause"></i> Pause'
@@ -1417,6 +1504,7 @@
       if (inp) inp.value = String(mins);
       this.progressDraft.appliedFromStopwatch = true;
       this.renderAdminSwUi();
+      this.validateProgressBtn();
     },
 
     toggleAdminManualMode() {
@@ -1475,7 +1563,9 @@
       if (!task) return;
       const overlay = document.getElementById('pmsOverlayRoot');
       if (!overlay) return;
+      this.progressDraft = { taskId, status: task.status, mins: 30 };
       const sw = this.loadAdminSw(taskId);
+      const preMins = sw.expired ? 480 : 30;
       const preMins = sw.expired ? 480 : (sw.elapsedSec > 0 && !sw.running ? Math.max(1, Math.round(sw.elapsedSec / 60)) : '');
       this.progressDraft = {
         taskId,
@@ -1490,9 +1580,11 @@
 
       overlay.innerHTML = `
         <div class="admin-modal-overlay active" style="z-index:12000;">
+          <div class="admin-modal" style="max-width:540px; width:95%;">
           <div class="admin-modal" style="max-width:560px; width:95%;">
             <div class="modal-header">
               <div>
+                <h3 style="margin:0;">Update Progress (Mandatory Time &amp; Remark)</h3>
                 <h3 style="margin:0;">Update Progress (Mandatory Stopwatch / CA OTP)</h3>
                 <small style="color:#64748b;">${esc(task.client_name)} — ${esc(task.task_name)}</small>
               </div>
@@ -1506,6 +1598,7 @@
                 </select>
               </div>
               <div class="form-group-admin">
+                <label class="form-label-admin">Live Task Stopwatch (Max 8h Cap) &amp; Time Spent (Minutes)</label>
                 <label class="form-label-admin">Live Task Stopwatch (Compulsory • Max 8h Cap)</label>
                 <div style="margin:6px 0 8px; padding:10px 12px; border:1px solid #cbd5e1; border-radius:10px; background:#f8fafc; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
                   <div style="display:flex; align-items:center; gap:8px;">
@@ -1526,8 +1619,10 @@
                 </div>
                 <div class="pms-preset-row">
                   ${TIME_PRESETS.map(
+                    (m) => `<button type="button" class="pms-preset-btn ${m === 30 ? 'active' : ''}" onclick="FinSyncPMS.pickTimePreset(${m}, this)">${m === 60 ? '1 hr' : `${m}m`}</button>`
                     (m) => `<button type="button" class="pms-preset-btn" onclick="FinSyncPMS.pickTimePreset(${m}, this)">+${m === 60 ? '1 hr' : `${m}m`}</button>`
                   ).join('')}
+                  <input type="number" id="pmsProgMins" min="1" max="1440" value="${preMins}" class="form-input-admin" style="width:95px;" oninput="FinSyncPMS.validateProgressBtn()">
                   <input type="number" id="pmsProgMins" min="1" max="480" value="${esc(preMins)}" placeholder="Run stopwatch" class="form-input-admin" style="width:125px;" oninput="FinSyncPMS.validateProgressBtn()">
                 </div>
                 <div id="pmsManualOtpBox" style="display:none; margin-top:10px; padding:12px; border:1px solid #fcd34d; background:#fffbeb; border-radius:10px; gap:8px;">
@@ -1611,6 +1706,7 @@
       const remark = String(document.getElementById('pmsProgRemark')?.value || '').trim();
       try {
         await this.api('update-progress', 'POST', {
+          clientTaskId: this.progressDraft.taskId,
           clientTaskId: d.taskId,
           status,
           timeSpentMinutes,
@@ -1618,6 +1714,7 @@
           entryType: d.manualMode ? 'MANUAL_OTP_VERIFIED' : 'STOPWATCH',
           otpApprovalToken: d.otpApprovalToken || undefined,
         });
+        try { localStorage.removeItem(this.getAdminSwKey(this.progressDraft.taskId)); } catch {}
         try { localStorage.removeItem(this.getAdminSwKey(d.taskId)); } catch {}
         this.closeOverlay();
         await this.ensureLoaded(true);

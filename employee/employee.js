@@ -1181,7 +1181,7 @@
     }
   }, 400);
 
-  // 30s background poll for new uploads / alerts + presence ping
+  // 90s background poll for new uploads / alerts + presence ping (Vercel Free Tier safe)
   setInterval(async () => {
     if (document.hidden || portalCard.classList.contains('hidden')) return;
     try {
@@ -1190,5 +1190,5 @@
     } catch {
       // Ignore transient poll errors
     }
-  }, 30000);
+  }, 90000);
 })();

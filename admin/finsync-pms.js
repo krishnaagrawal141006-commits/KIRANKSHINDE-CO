@@ -478,6 +478,7 @@
       this.renderTeam();
       this.renderHrPanel();
       this.renderOtpApprovals();
+      this.renderExcelPanel();
       this.renderVault();
       this.renderSettings();
       if (this.drawer.open) this.renderDrawerOverlay();
@@ -790,7 +791,6 @@
             <input type="checkbox" ${this.board.includeBilled ? 'checked' : ''} onchange="FinSyncPMS.setFilter('includeBilled', this.checked)"> Include Billed History
           </label>
           <div style="margin-left:auto; display:flex; gap:6px; flex-wrap:wrap;">
-            <button type="button" class="pms-tab-pill ${this.board.viewMode === 'kanban' ? 'active' : ''}" onclick="FinSyncPMS.setFilter('viewMode', 'kanban')">Active Kanban (${activeTasks.length})</button>
             <button type="button" class="pms-tab-pill ${this.board.viewMode === 'table' ? 'active' : ''}" onclick="FinSyncPMS.setFilter('viewMode', 'table')">Active Table (${activeTasks.length})</button>
             <button type="button" class="pms-tab-pill ${this.board.viewMode === 'completed' ? 'active' : ''}" style="${this.board.viewMode === 'completed' ? 'background:#059669; color:#fff;' : ''}" onclick="FinSyncPMS.setFilter('viewMode', 'completed')">Completed Tasks (${completedTasks.length})</button>
             <button type="button" class="pms-tab-pill ${this.board.viewMode === 'kanban' ? 'active' : ''}" onclick="FinSyncPMS.setFilter('viewMode', 'kanban')">Active Kanban (${activeTasks.length})</button>
@@ -818,7 +818,6 @@
                       <div class="pms-task-card">
                         <div style="display:flex; justify-content:space-between; gap:6px; align-items:flex-start;">
                           <strong style="font-size:0.84rem; color:#0f172a;">${esc(t.client_name)}</strong>
-                          <span class="pms-badge pms-badge-dept">#${t.task_master_id}</span>
                         </div>
                         <div style="font-size:0.8rem; font-weight:600; color:#1e293b;">${esc(t.task_name)}</div>
                         <div style="display:flex; flex-wrap:wrap; gap:4px;">
@@ -902,7 +901,7 @@
                         <td><strong>${esc(t.client_name)}</strong></td>
                         <td>
                           <strong>${esc(t.task_name)}</strong>
-                          <div style="font-size:0.72rem; color:#64748b;">#${t.task_master_id} ${t.udin_required ? '• UDIN' : ''}</div>
+                          ${t.udin_required ? '<div style="font-size:0.72rem; color:#b45309; font-weight:700;">UDIN Required</div>' : ''}
                         </td>
                         <td>${esc(t.department_name)}</td>
                         <td><span class="pms-badge">${esc(t.status)}</span></td>
@@ -1920,36 +1919,130 @@
       }
     },
 
+    fuzzyScore(query, text) {
+      const q = String(query || '').trim().toLowerCase();
+      const t = String(text || '').toLowerCase();
+      if (!q) return 1;
+      if (t.includes(q)) return 100;
+      const qWords = q.split(/\s+/).filter(Boolean);
+      const tWords = t.split(/[\s\-/(),.]+/).filter(Boolean);
+      const lev = (a, b) => {
+        if (Math.abs(a.length - b.length) > 2) return 99;
+        const dp = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+        for (let j = 0; j <= b.length; j++) dp[0][j] = j;
+        for (let i = 1; i <= a.length; i++) {
+          for (let j = 1; j <= b.length; j++) {
+            dp[i][j] = a[i - 1] === b[j - 1]
+              ? dp[i - 1][j - 1]
+              : 1 + Math.min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1]);
+          }
+        }
+        return dp[a.length][b.length];
+      };
+      let score = 0;
+      for (const qw of qWords) {
+        if (t.includes(qw)) { score += 30; continue; }
+        const maxDist = qw.length <= 4 ? 1 : 2;
+        if (tWords.some((tw) => tw.startsWith(qw) || lev(qw, tw.slice(0, qw.length + 1)) <= maxDist)) {
+          score += 18;
+          continue;
+        }
+        // Subsequence fallback (e.g. "gst" or "adit" in "audit")
+        let qi = 0;
+        for (let ti = 0; ti < t.length && qi < qw.length; ti++) {
+          if (t[ti] === qw[qi]) qi++;
+        }
+        if (qi === qw.length) score += 8;
+        else return 0;
+      }
+      return score;
+    },
+
+    classifyServiceBucket(m) {
+      const n = `${m.name || ''} ${m.department_name || ''}`.toLowerCase();
+      if (/\btan\b/.test(n)) return 'TAN';
+      if (/\bpan\b/.test(n)) return 'PAN';
+      if (/gst|vat|indirect/.test(n)) return 'GST';
+      if (/audit|3cd|concurrent|statutory/.test(n)) return 'Audit';
+      if (/roc|mca|incorporation|llp|company|din|aoc|mgt/.test(n)) return 'ROC / MCA';
+      if (/certif|net worth|fixed assets|15cb|15ca/.test(n)) return 'Certifications';
+      if (/itr|tds|26q|24q|27q|income tax|direct tax/.test(n)) return 'ITR / TDS';
+      return 'Other';
+    },
+
+    filterCreateModalLists() {
+      const qClient = document.getElementById('pmsNewClientSearch')?.value || '';
+      const qSvc = document.getElementById('pmsNewSvcSearch')?.value || '';
+      const bucket = this._createBucket || 'All';
+
+      const clientSel = document.getElementById('pmsNewClient');
+      if (clientSel) {
+        const clients = (this.state?.clients || [])
+          .map((c) => ({ c, s: this.fuzzyScore(qClient, `${c.name} ${c.phone || ''} ${c.gstin || ''}`) }))
+          .filter((x) => x.s > 0)
+          .sort((a, b) => b.s - a.s);
+        clientSel.innerHTML = clients.length
+          ? clients.map((x) => `<option value="${esc(x.c.id)}">${esc(x.c.name)}</option>`).join('')
+          : '<option value="">No matching client</option>';
+      }
+
+      const svcSel = document.getElementById('pmsNewMaster');
+      if (svcSel) {
+        const activeMasters = (this.state?.tasksMaster || [])
+          .filter((m) => m.is_active)
+          .filter((m) => bucket === 'All' || this.classifyServiceBucket(m) === bucket)
+          .map((m) => ({ m, s: this.fuzzyScore(qSvc, `${m.name} ${m.department_name}`) }))
+          .filter((x) => x.s > 0)
+          .sort((a, b) => b.s - a.s);
+        svcSel.innerHTML = activeMasters.length
+          ? activeMasters.map((x) => `<option value="${x.m.id}">${esc(x.m.name)} (${esc(x.m.department_name)} • ${(x.m.sop_steps || []).length} SOPs)</option>`).join('')
+          : '<option value="">No matching service — try clearing filter</option>';
+      }
+    },
+
+    setCreateBucket(bucket, btn) {
+      this._createBucket = bucket;
+      document.querySelectorAll('.pms-create-bucket-pill').forEach((b) => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      this.filterCreateModalLists();
+    },
+
     openCreateModal() {
       const overlay = document.getElementById('pmsOverlayRoot');
       if (!overlay || !this.state) return;
-      const clients = this.state.clients || [];
       const activeMasters = (this.state.tasksMaster || []).filter((m) => m.is_active);
       const activeEmps = (this.state.employees || []).filter((e) => e.is_active);
       const today = new Date().toISOString().slice(0, 10);
+      this._createBucket = 'All';
+      const buckets = ['All', 'TAN', 'PAN', 'ITR / TDS', 'GST', 'Audit', 'ROC / MCA', 'Certifications'];
 
       overlay.innerHTML = `
         <div class="admin-modal-overlay active" style="z-index:12000;">
-          <div class="admin-modal" style="max-width:560px; width:95%;">
+          <div class="admin-modal" style="max-width:600px; width:95%;">
             <div class="modal-header">
               <div>
                 <h3 style="margin:0;">New Single-Task Engagement</h3>
-                <small style="color:#64748b;">Attaches SOP checklist (${activeMasters.length} active services)</small>
+                <small style="color:#64748b;">Bifurcated &amp; fuzzy-searchable (${activeMasters.length} active services)</small>
               </div>
               <button type="button" class="modal-close-btn" onclick="FinSyncPMS.closeOverlay()">&times;</button>
             </div>
             <form onsubmit="FinSyncPMS.submitCreate(event)">
               <div class="form-group-admin">
-                <label class="form-label-admin">Client</label>
-                <select id="pmsNewClient" class="form-input-admin" required>
-                  ${clients.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}
-                </select>
+                <label class="form-label-admin">Client (Type to search)</label>
+                <input type="text" id="pmsNewClientSearch" class="form-input-admin" style="margin-bottom:6px;" placeholder="Search client name, phone or GSTIN..." oninput="FinSyncPMS.filterCreateModalLists()">
+                <select id="pmsNewClient" class="form-input-admin" required></select>
               </div>
               <div class="form-group-admin">
-                <label class="form-label-admin">Master Service (SOP Auto-Linked)</label>
-                <select id="pmsNewMaster" class="form-input-admin" required>
-                  ${activeMasters.map((m) => `<option value="${m.id}">#${m.id} ${esc(m.name)} (${esc(m.department_name)} • ${(m.sop_steps || []).length} SOPs)</option>`).join('')}
-                </select>
+                <label class="form-label-admin">Master Service (Bifurcated &amp; Fuzzy Search — handles typos)</label>
+                <div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:6px;">
+                  ${buckets
+                    .map(
+                      (b) => `<button type="button" class="pms-tab-pill pms-create-bucket-pill ${b === 'All' ? 'active' : ''}" style="padding:3px 9px; font-size:0.72rem;" onclick="FinSyncPMS.setCreateBucket('${esc(b)}', this)">${esc(b)}</button>`
+                    )
+                    .join('')}
+                </div>
+                <input type="text" id="pmsNewSvcSearch" class="form-input-admin" style="margin-bottom:6px;" placeholder="Search service (e.g. tan, pan, adit, gstr, incorp)..." oninput="FinSyncPMS.filterCreateModalLists()">
+                <select id="pmsNewMaster" class="form-input-admin" required></select>
               </div>
               <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
                 <div class="form-group-admin">
@@ -1985,6 +2078,7 @@
           </div>
         </div>
       `;
+      this.filterCreateModalLists();
     },
 
     async submitCreate(e) {
@@ -2292,36 +2386,67 @@
       }
     },
 
-    openExcelImporterModal() {
-      const overlay = document.getElementById('pmsOverlayRoot');
-      if (!overlay) return;
-      this.excelImport = {
-        fileName: '',
-        sheets: {},
-        selectedSheets: {},
-        allSheets: true,
-        allCols: true,
-        selectedCols: {},
-      };
-      overlay.innerHTML = `
-        <div class="admin-modal-overlay active" style="z-index:12000;">
-          <div class="admin-modal" style="max-width:860px; width:96%; max-height:90vh; overflow:auto;">
-            <div class="modal-header">
-              <div>
-                <h3 style="margin:0;"><i class="fa-solid fa-file-excel" style="color:#059669;"></i> Excel Multi-Table &amp; Column Importer</h3>
-                <small style="color:#64748b;">Upload client Excel (.xlsx / .xls / .csv) — select All Tables/Columns or tick specific ones to preview &amp; import.</small>
-              </div>
-              <button type="button" class="modal-close-btn" onclick="FinSyncPMS.closeOverlay()">&times;</button>
-            </div>
-            <div style="margin-bottom:12px;">
-              <input type="file" id="pmsExcelInput" accept=".xlsx,.xls,.csv" class="form-input-admin" onchange="FinSyncPMS.handleExcelFileSelect(this)">
-            </div>
-            <div id="pmsExcelBody">
-              <div style="padding:24px; text-align:center; color:#64748b; border:1px dashed #cbd5e1; border-radius:12px;">Choose an Excel workbook above to detect all sheets, tables &amp; columns.</div>
-            </div>
+    renderExcelPanel() {
+      const root = document.getElementById('pmsExcelRoot');
+      if (!root) return;
+      if (!this.excelImport) {
+        this.excelImport = {
+          fileName: '',
+          sheets: {},
+          selectedSheets: {},
+          allSheets: true,
+          allCols: true,
+          selectedCols: {},
+        };
+      }
+      const clients = this.state?.clients || [];
+      const importedClients = clients.filter((c) => String(c.id || '').startsWith('xls-'));
+      root.innerHTML = `
+        <div class="pms-toolbar">
+          <div>
+            <h2 style="margin:0; font-size:1.18rem;"><i class="fa-solid fa-file-excel" style="color:#059669;"></i> Excel Multi-Table &amp; Client Workspace</h2>
+            <p style="margin:3px 0 0; font-size:0.78rem; color:#64748b;">
+              Upload any client Excel (.xlsx / .xls / .csv), tick All Tables/Columns or specific ones, preview &amp; manage imported clients here.
+            </p>
           </div>
         </div>
+        <div class="admin-card" style="margin-bottom:16px;">
+          <div style="margin-bottom:12px;">
+            <label class="form-label-admin">Upload Excel Workbook (.xlsx / .xls / .csv)</label>
+            <input type="file" id="pmsExcelInput" accept=".xlsx,.xls,.csv" class="form-input-admin" onchange="FinSyncPMS.handleExcelFileSelect(this)">
+          </div>
+          <div id="pmsExcelBody">
+            <div style="padding:24px; text-align:center; color:#64748b; border:1px dashed #cbd5e1; border-radius:12px;">Choose an Excel workbook above to detect all sheets, tables &amp; columns.</div>
+          </div>
+        </div>
+        <div class="pms-table-wrap">
+          <div style="padding:14px 16px; border-bottom:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center;">
+            <h3 style="margin:0; font-size:0.98rem;">Imported Excel Clients (${importedClients.length})</h3>
+          </div>
+          <table class="pms-table">
+            <thead>
+              <tr><th>Client Name</th><th>Sheet / Entity</th><th>Phone</th><th>Email</th><th>GSTIN</th></tr>
+            </thead>
+            <tbody>
+              ${
+                importedClients.length === 0
+                  ? '<tr><td colspan="5" style="text-align:center; padding:16px; color:#64748b;">No Excel-imported clients yet. Upload a workbook above!</td></tr>'
+                  : importedClients
+                      .map((c) => `<tr><td><strong>${esc(c.name)}</strong></td><td>${esc(c.entity || '')}</td><td>${esc(c.phone || '—')}</td><td>${esc(c.email || '—')}</td><td>${esc(c.gstin || '—')}</td></tr>`)
+                      .join('')
+              }
+            </tbody>
+          </table>
+        </div>
       `;
+      if (this.excelImport.fileName && Object.keys(this.excelImport.sheets || {}).length) {
+        this.renderExcelImporterBody();
+      }
+    },
+
+    openExcelImporterModal() {
+      document.querySelector('[data-target="tab-pms-excel"]')?.click();
+      this.renderExcelPanel();
     },
 
     handleExcelFileSelect(inputEl) {
@@ -4248,7 +4373,7 @@
       if (document.hidden || FinSyncPMS.loading) return;
       const token = await FinSyncPMS.getToken().catch(() => null);
       if (token) FinSyncPMS.ensureLoaded(true);
-    }, 15000);
+    }, 90000);
 
     window.addEventListener('beforeunload', (evt) => {
       const remark = document.getElementById('pmsProgRemark')?.value?.trim() || '';

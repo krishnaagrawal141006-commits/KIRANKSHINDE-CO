@@ -1,0 +1,16 @@
+# Exclude large non-web assets & desktop binaries to keep Vercel Hobby Deployment Storage minimal
+integrations/
+tally-desktop-app/
+tally-connector/
+outputs/
+storage/
+tmp/
+*.docx
+*.zip
+*.m4a
+*.mp3
+*.mp4
+*.exe
+*.log
+.git/
+node_modules/

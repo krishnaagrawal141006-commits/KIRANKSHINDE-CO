@@ -22,7 +22,7 @@ class TallySyncEngine extends EventEmitter {
       connectorName: `${rdpUser} (${os.hostname()})`,
       lockedCompany: "",
       profiles: [],
-      pollIntervalSeconds: 4,
+      pollIntervalSeconds: 12,
       ...config
     };
 

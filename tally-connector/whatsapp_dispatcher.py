@@ -47,7 +47,7 @@ def log(level: str, msg: str) -> None:
 
 def load_config() -> dict:
     defaults = {
-        "siteUrl": "https://kirankshinde-co.vercel.app",
+        "siteUrl": "https://cakiran.co.in",
         "bridgeToken": os.environ.get("TALLY_BRIDGE_TOKEN", ""),
         "pollIntervalSeconds": 4,
     }
@@ -264,7 +264,7 @@ def build_tally_invoice_html(item: dict) -> str:
             <strong style="color:#166534;">Scan QR or Pay Online (GPay / PhonePe / Paytm)</strong><br>
             <span><strong>UPI ID:</strong> 7506647791@hdfcbank</span><br>
             <span><strong>Bank:</strong> HDFC Bank Ltd &bull; <strong>A/C:</strong> 50200067891234</span><br>
-            <span><strong>IFSC:</strong> HDFC0000123 &bull; <strong>Pay Portal:</strong> www.cakiran.co.in/pay</span>
+            <span><strong>IFSC:</strong> HDFC0000123 &bull; <strong>Pay Portal:</strong> cakiran.co.in/pay</span>
           </div>
           <div style="background:#fff; padding:3px; border:1px solid #cbd5e1; border-radius:4px;">
             <img src="{qr_src}" alt="UPI QR" style="width:76px; height:76px; display:block;">
@@ -494,7 +494,7 @@ def generate_tally_invoice_pdf_fast(item: dict) -> str:
     pdf.cell(78, 4, "Bank: HDFC Bank Ltd | A/C: 50200067891234", new_x=XPos.LEFT, new_y=YPos.NEXT)
     pdf.cell(78, 4, "IFSC: HDFC0000123", new_x=XPos.LEFT, new_y=YPos.NEXT)
     pdf.set_font("Helvetica", "B", 7.5)
-    pdf.cell(78, 4, "Pay Online: www.cakiran.co.in/pay", new_x=XPos.LEFT, new_y=YPos.NEXT)
+    pdf.cell(78, 4, "Pay Online: cakiran.co.in/pay", new_x=XPos.LEFT, new_y=YPos.NEXT)
 
     if qr_png:
         qr_tmp = os.path.join(INVOICES_DIR, f"_tmp_qr_{safe_inv}.png")

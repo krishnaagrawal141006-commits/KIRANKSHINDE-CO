@@ -888,7 +888,7 @@ const AdminCRM = {
 
     const origin = (typeof window !== 'undefined' && window.location && window.location.origin && !window.location.origin.includes('localhost') && !window.location.origin.includes('127.0.0.1'))
       ? window.location.origin
-      : 'https://www.cakiran.co.in';
+      : 'https://cakiran.co.in';
 
     const cleanDesc = String(inv.service || '').split('(')[0].replace(/[—–]/g, '-').trim();
     const webPayLink = `${origin}/pay?inv=${strictEnc(inv.id)}&am=${cleanAmount}&client=${strictEnc(inv.client)}&desc=${strictEnc(cleanDesc)}`;
@@ -900,7 +900,7 @@ const AdminCRM = {
     }
 
     if (type === 'due') {
-      return `*URGENT COMPLIANCE NOTICE: Fee Payment Pending*\n\nDear *${inv.client}*,\n\nWe hope this reaches you well. Regarding your ongoing statutory compliance and filings (*${inv.service}*):\n\n📄 *Invoice Ref:* ${inv.id}${voucherRef}\n💼 *Compliance / Filing:* ${inv.service}\n💰 *Pending Fees:* ₹${formattedAmount}\n📅 *Billing Date:* ${dateStr}\n⚠️ *Status:* Due for Immediate Settlement\n\nTo ensure uninterrupted filing of your statutory returns (GST / TDS / Tax Audit) before the upcoming cut-off dates, kindly clear this invoice today.\n\n⚡ *1-Click Pay Online (GPay / PhonePe / Paytm / Any UPI):*\n👉 *Pay Link:* ${webPayLink}\n👉 *UPI ID:* 7506647791@hdfcbank\n\n*Or Direct Bank Transfer (NEFT/RTGS):*\nBank: HDFC Bank Ltd\nA/C No: 50200067891234\nIFSC: HDFC0000123\nA/C Name: Kiran K. Shinde & Co.\n\nPlease share the payment UTR / screenshot once completed so we can update your ledger in Tally.\n\nWith warm regards,\n*CA Kiran K. Shinde & Co.*\nChartered Accountants • Pune / Palghar\nDirect Office: +91 75066 47791`;
+      return `*URGENT COMPLIANCE NOTICE: Fee Payment Pending*\n\nDear *${inv.client}*,\n\nWe hope this reaches you well. Regarding your ongoing statutory compliance and filings (*${inv.service}*):\n\n📄 *Invoice Ref:* ${inv.id}${voucherRef}\n💼 *Compliance / Filing:* ${inv.service}\n💰 *Pending Fees:* ₹${formattedAmount}\n📅 *Billing Date:* ${dateStr}\n⚠️ *Status:* Due for Immediate Settlement\n\nTo ensure uninterrupted filing of your statutory returns (GST / TDS / Tax Audit) before the upcoming cut-off dates, kindly clear this invoice today.\n\n⚡ *1-Click Pay Online (GPay / PhonePe / Paytm / Any UPI):*\n👉 *Pay Link:* ${webPayLink}\n👉 *UPI ID:* 7506647791@hdfcbank\n\n*Or Direct Bank Transfer (NEFT/RTGS):*\nBank: HDFC Bank Ltd\nA/C No: 50200067891234\nIFSC: HDFC0000123\nA/C Name: Kiran K. Shinde & Co.\n\nPlease share the payment UTR / screenshot once completed so we can update your ledger in Tally.\n\nWith warm regards,\n*CA Kiran K. Shinde & Co.*\nChartered Accountants • Boisar / Palghar\nDirect Office: +91 75066 47791`;
     }
 
     if (type === 'overdue') {
@@ -1284,7 +1284,7 @@ const AdminCRM = {
               </td>
               <td style="padding:4px 6px; vertical-align:top;">
                 <span style="color:#666;">Destination</span><br>
-                <strong>Pune / Online</strong>
+                <strong>Boisar / Online</strong>
               </td>
             </tr>
           </table>

@@ -15,7 +15,7 @@ class TallySyncEngine extends EventEmitter {
     super();
     const rdpUser = process.env.USERNAME || process.env.USER || 'office';
     this.config = {
-      siteUrl: "https://kirankshinde-co.vercel.app",
+      siteUrl: "https://cakiran.co.in",
       bridgeToken: process.env.TALLY_BRIDGE_TOKEN || "",
       tallyUrl: "http://127.0.0.1:9000",
       connectorId: `${os.hostname()}-${rdpUser}`.toLowerCase().replace(/[^a-z0-9_-]/g, '_'),

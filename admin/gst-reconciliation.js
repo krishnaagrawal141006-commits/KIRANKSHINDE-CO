@@ -388,7 +388,7 @@
         `Kindly upload this invoice in your upcoming GSTR-1 return immediately to avoid blocking of ITC & statutory interest.\n\n` +
         `Thank you,\n` +
         `CA Kiran K. Shinde & Co.\n` +
-        `Chartered Accountants | Pune`;
+        `Chartered Accountants | Boisar / Palghar`;
 
       return `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
     }

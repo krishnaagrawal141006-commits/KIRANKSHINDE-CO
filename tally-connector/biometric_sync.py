@@ -37,7 +37,7 @@ def main():
     parser = argparse.ArgumentParser(description="FinSync Biometric & RFID Card LAN Bridge")
     parser.add_argument("--ip", default=os.environ.get("BIOMETRIC_IP", "192.168.1.201"), help="Biometric machine LAN IP")
     parser.add_argument("--port", type=int, default=int(os.environ.get("BIOMETRIC_PORT", "4370")), help="TCP port (default 4370)")
-    parser.add_argument("--site", default=os.environ.get("FINSYNC_SITE_URL", "https://kirankshinde-co.vercel.app"))
+    parser.add_argument("--site", default=os.environ.get("FINSYNC_SITE_URL", "https://cakiran.co.in"))
     parser.add_argument("--token", default=os.environ.get("TALLY_BRIDGE_TOKEN", ""))
     parser.add_argument("--device", default="Office Thumb & RFID Machine")
     args = parser.parse_args()

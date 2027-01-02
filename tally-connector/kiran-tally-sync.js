@@ -16,7 +16,7 @@ const path = require('path');
 
 // Load configuration
 let config = {
-  siteUrl: "https://kirankshinde-co.vercel.app",
+  siteUrl: "https://cakiran.co.in",
   bridgeToken: process.env.TALLY_BRIDGE_TOKEN || "",
   tallyUrl: "http://127.0.0.1:9000",
   pollIntervalSeconds: 4

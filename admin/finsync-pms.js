@@ -1,4 +1,4 @@
-// FinSync OS — Integrated Admin Suite for www.cakiran.co.in/admin/
+// FinSync OS — Integrated Admin Suite for cakiran.co.in/admin/
 // Covers: Single-Task Compliance Board, 153 Tasks / 498 SOP Steps, 13 ODS Workflow Playbooks,
 // Multi-Entity Billing (KKS GST / SA / KS), 6-Digit Email OTP Settlement, Exit Staff Transfer & Vault/WA Bot.
 
@@ -44,7 +44,7 @@
       .slice(0, 80);
     const enc = (s) =>
       encodeURIComponent(String(s || '')).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
-    return `https://www.cakiran.co.in/pay?inv=${enc(invNumber)}&am=${enc(amount)}&client=${enc(clientName)}&desc=${enc(cleanDesc)}`;
+    return `https://cakiran.co.in/pay?inv=${enc(invNumber)}&am=${enc(amount)}&client=${enc(clientName)}&desc=${enc(cleanDesc)}`;
   }
 
   const FinSyncPMS = {
@@ -445,7 +445,7 @@
       const checklistBlock = items.length
         ? `\n\n*Documents / Details Required:*\n${items.map((it, i) => `${i + 1}. ${it}`).join('\n')}`
         : '';
-      const uploadUrl = `https://www.cakiran.co.in/portal/upload.html?client=${encodeURIComponent(clientName || 'Client')}`;
+      const uploadUrl = `https://cakiran.co.in/portal/upload.html?client=${encodeURIComponent(clientName || 'Client')}`;
       const periodPart = periodLabel ? ` (${periodLabel})` : '';
       const duePart = dueDate ? `\nTarget / Due Date: *${dueDate}*` : '';
       const isItrOrNew =

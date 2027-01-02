@@ -59,7 +59,7 @@ function getOrCreateWhatsAppWindow() {
 const rdpUserSlug = String(process.env.USERNAME || process.env.USER || 'default').replace(/[^a-zA-Z0-9_-]/g, '_');
 const configFilePath = path.join(app.getPath('userData'), `kiran-tally-config-${rdpUserSlug}.json`);
 let savedConfig = {
-  siteUrl: "https://kirankshinde-co.vercel.app",
+  siteUrl: "https://cakiran.co.in",
   bridgeToken: process.env.TALLY_BRIDGE_TOKEN || "",
   tallyUrl: "http://127.0.0.1:9000",
   connectorName: `${rdpUserSlug} Desk`,
@@ -214,7 +214,7 @@ function createTray() {
       { type: 'separator' },
       {
         label: 'Open Admin Website',
-        click: () => shell.openExternal('https://kirankshinde-co.vercel.app/admin/index.html')
+        click: () => shell.openExternal('https://cakiran.co.in/admin/index.html')
       },
       { type: 'separator' },
       {
@@ -265,7 +265,7 @@ ipcMain.handle('staff-login', async (_event, { email, password } = {}) => {
     return { ok: false, error: 'Work Email and Password are required.' };
   }
   try {
-    const siteUrl = String(engine.config.siteUrl || 'https://kirankshinde-co.vercel.app').replace(/\/+$/, '');
+    const siteUrl = String(engine.config.siteUrl || 'https://cakiran.co.in').replace(/\/+$/, '');
     const cfgRes = await engine.request(`${siteUrl}/api/public-config`, { method: 'GET' });
     const pubCfg = JSON.parse(cfgRes.body || '{}');
     if (!pubCfg.url || !pubCfg.publishableKey) {
@@ -364,7 +364,7 @@ ipcMain.on('sync-force-now', () => {
 });
 
 ipcMain.on('open-admin-site', () => {
-  shell.openExternal('https://kirankshinde-co.vercel.app/admin/index.html');
+  shell.openExternal('https://cakiran.co.in/admin/index.html');
 });
 
 ipcMain.on('open-tally-settings', () => {
@@ -586,7 +586,7 @@ ipcMain.handle('whatsapp-send-invoice', async (event, payload) => {
     const service = payload.service || 'Statutory Compliance & CA Consultancy Fees';
     const voucherNo = payload.voucherNo ? ` (Tally Ref: #${payload.voucherNo})` : '';
 
-    const webPayLink = `https://www.cakiran.co.in/pay?inv=${encodeURIComponent(invoiceId)}&am=${amount}&client=${encodeURIComponent(clientName)}`;
+    const webPayLink = `https://cakiran.co.in/pay?inv=${encodeURIComponent(invoiceId)}&am=${amount}&client=${encodeURIComponent(clientName)}`;
 
     const defaultMsg = `Namaste *${clientName}* Ji,\n\nGreetings from *CA Kiran K. Shinde & Co.* 🙏\n\nYour official Tax Invoice & compliance details are ready:\n\n📄 *Invoice No:* ${invoiceId}${voucherNo}\n💼 *Particulars:* ${service}\n💰 *Amount Due:* ₹${amount.toLocaleString('en-IN')}\n\n⚡ *1-Click Pay Online (GPay / PhonePe / Paytm / Any UPI):*\n👉 *Pay Link:* ${webPayLink}\n👉 *UPI ID:* 7506647791@hdfcbank\n\n📄 *View / Download Invoice PDF:* ${webPayLink}&pdf=1\n\n*Bank NEFT / RTGS Details:*\nBank: HDFC Bank Ltd | A/C: 50200067891234 | IFSC: HDFC0000123\n\nPlease share the payment screenshot / UTR once done. Thank you!\n*CA Kiran K. Shinde & Co.* | +91 75066 47791`;
 
